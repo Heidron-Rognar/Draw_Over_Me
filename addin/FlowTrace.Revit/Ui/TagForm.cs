@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
-using Autodesk.Revit.DB;
 using FlowTrace.Core;
 using FlowTrace.Core.Cad;
 using FlowTrace.Core.Config;
@@ -20,7 +19,7 @@ namespace FlowTrace.Ui
     /// </summary>
     public sealed class TagForm : Form
     {
-        private readonly Document _doc;
+        private readonly Autodesk.Revit.DB.Document _doc;
         private readonly ScanResult _scan;
 
         private readonly TextBox _sourcePath;
@@ -35,7 +34,7 @@ namespace FlowTrace.Ui
         private readonly TextBox _result;
         private readonly Label _status;
 
-        public TagForm(Document doc, ScanResult scan, FlowTraceConfig config)
+        public TagForm(Autodesk.Revit.DB.Document doc, ScanResult scan, FlowTraceConfig config)
         {
             _doc = doc;
             _scan = scan;
