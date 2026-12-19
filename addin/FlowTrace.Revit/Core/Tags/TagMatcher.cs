@@ -260,7 +260,7 @@ namespace FlowTrace.Core.Tags
                 }
 
                 // A tag that names a system ("600x400 SAD", "DN150 CHWS") settles the system of a
-                // run that was only guessed or traced as a candidate. An explicit layer rule still wins.
+                // run - even over an explicit layer rule. The drawing's own text is the stronger evidence.
                 ApplySystemFromTag(segment, hit.Candidate.Label.Text, config, summary);
                 if (segment.HasFlag(SegmentFlags.SystemHinted) && !segment.HasFlag(SegmentFlags.SystemFromTag))
                 {
@@ -370,33 +370,20 @@ namespace FlowTrace.Core.Tags
                 return;
             }
 
-            bool hinted = segment.HasFlag(SegmentFlags.SystemHinted);
-            bool guessed = segment.HasFlag(SegmentFlags.SystemGuessed);
-            if (!hinted && !guessed)
+            if (segment.System == fromTag)
             {
-                // The layer had an explicit rule: the draughtsman's layer wins over a tag's wording.
-                return;
-            }
-
-            if (!hinted && segment.System == fromTag)
-            {
-                // The tag agrees with the layer-name guess: the system is now backed by evidence.
+                // The tag agrees with whatever named the run: the system is now backed by evidence.
                 RemoveFlag(segment, SegmentFlags.SystemGuessed);
+                RemoveFlag(segment, SegmentFlags.SystemHinted);
                 segment.AddFlag(SegmentFlags.SystemFromTag);
                 summary.SystemsFromTag++;
                 return;
             }
 
-            if (!hinted)
-            {
-                summary.Notes.Add("Tag '" + text + "' names " + TraceSystems.DisplayName(fromTag)
-                    + " on a layer guessed as " + TraceSystems.DisplayName(segment.System) + "; using the tag.");
-            }
-
-            if (segment.System != fromTag)
-            {
-                segment.System = fromTag;
-            }
+            // The tag names a different system than the layer did: the drawing's own text wins.
+            summary.Notes.Add("Tag '" + text + "' names " + TraceSystems.DisplayName(fromTag)
+                + " but the layer said " + TraceSystems.DisplayName(segment.System) + "; using the tag.");
+            segment.System = fromTag;
             RemoveFlag(segment, SegmentFlags.SystemHinted);
             RemoveFlag(segment, SegmentFlags.SystemGuessed);
             RemoveFlag(segment, SegmentFlags.LayerUnmapped);

@@ -106,6 +106,7 @@ namespace FlowTrace.Core.Revit
                 for (int offset = 0; offset < candidates.Count; offset += chunkSize)
                 {
                     int count = Math.Min(chunkSize, candidates.Count - offset);
+                    List<CadSegment> chunkSegments = new List<CadSegment>();
                     using (Transaction transaction = new Transaction(doc, "FlowTrace: traced routes " + (offset / chunkSize + 1)))
                     {
                         transaction.Start();
@@ -129,6 +130,7 @@ namespace FlowTrace.Core.Revit
                                 segment.ElementUniqueId = created.UniqueId;
                                 result.Created++;
                                 result.CreatedSegments.Add(segment);
+                                chunkSegments.Add(segment);
                             }
                             catch (Exception ex)
                             {
@@ -138,7 +140,24 @@ namespace FlowTrace.Core.Revit
                                 result.Issues.Add(ToIssue(segment, ex.Message));
                             }
                         }
-                        transaction.Commit();
+                        TransactionStatus status = transaction.Commit();
+                        if (status != TransactionStatus.Committed)
+                        {
+                            // Revit refused the save without throwing: undo every claim this chunk
+                            // made, so the dialog counts real elements instead of phantom ones.
+                            foreach (CadSegment done in chunkSegments)
+                            {
+                                done.ElementIdText = null;
+                                done.ElementUniqueId = null;
+                                result.Created--;
+                                result.CreatedSegments.Remove(done);
+                                result.Failed++;
+                                failedInBatch++;
+                                done.AddFlag(SegmentFlags.CreateFailed);
+                                result.Issues.Add(ToIssue(done, "Revit rolled back this batch - nothing in it was written to the model"));
+                            }
+                        }
+                        chunkSegments.Clear();
                     }
 
                     double failureRatio = candidates.Count == 0 ? 0 : (double)failedInBatch / candidates.Count;
@@ -157,8 +176,16 @@ namespace FlowTrace.Core.Revit
                     }
                 }
 
-                group.Assimilate();
+                TransactionStatus groupStatus = group.Assimilate();
                 groupStarted = false;
+                if (groupStatus != TransactionStatus.Committed)
+                {
+                    result.RolledBack = true;
+                    result.Created = 0;
+                    result.CreatedSegments.Clear();
+                    result.Message = "Revit rolled back the build at the final save step - nothing was written to the model.";
+                    return result;
+                }
 
                 result.Message = string.Format(
                     CultureInfo.InvariantCulture,

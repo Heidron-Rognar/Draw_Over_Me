@@ -97,6 +97,44 @@ namespace FlowTrace.Core.Tags
                 }
             }
 
+            // 2b. An imported CAD hides its path, but Revit names the import after the file:
+            //     find that same file name in the project folder and read the tags from it.
+            if (scan != null && scan.Imports != null && !string.IsNullOrEmpty(documentFolder)
+                && Directory.Exists(documentFolder))
+            {
+                foreach (CadImportInfo import in scan.Imports)
+                {
+                    if (import == null || import.IsLinked || string.IsNullOrWhiteSpace(import.Name))
+                    {
+                        continue;
+                    }
+                    string name = import.Name.Trim();
+                    if (name.IndexOf('.') <= 0)
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        foreach (string file in Directory.EnumerateFiles(documentFolder, "*", SearchOption.AllDirectories))
+                        {
+                            if (string.Equals(Path.GetFileName(file), name, StringComparison.OrdinalIgnoreCase))
+                            {
+                                result.Path = file;
+                                result.Kind = KindFromPath(file, "auto");
+                                result.Note = "The CAD is imported (an import hides its file path), so FlowTrace matched "
+                                    + "its name to " + Path.GetFileName(file) + " in the project folder. Link the DWG "
+                                    + "(Insert > Link CAD) for a stable source.";
+                                return result;
+                            }
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Unreadable folder - fall through to the notes below.
+                    }
+                }
+            }
+
             // 3. Anything obvious in the project folder.
             if (!string.IsNullOrEmpty(documentFolder) && Directory.Exists(documentFolder))
             {
@@ -121,12 +159,49 @@ namespace FlowTrace.Core.Tags
                     result.Note = "The only DXF in the project folder.";
                     return result;
                 }
+
+                string[] dwgs = Directory.GetFiles(documentFolder, "*.dwg");
+                if (dwgs.Length == 1)
+                {
+                    result.Path = dwgs[0];
+                    result.Kind = "dwg";
+                    result.Note = "The only DWG in the project folder.";
+                    return result;
+                }
             }
 
             if (string.IsNullOrEmpty(result.Note))
             {
-                result.Note = "No CAD link to read tags from. Link the DWG in Revit, put a labels CSV next to the .rvt, "
-                    + "or set tags.sourceFile in flowtrace.config.json.";
+                bool sawImport = false;
+                bool sawLink = false;
+                if (scan != null && scan.Imports != null)
+                {
+                    foreach (CadImportInfo info in scan.Imports)
+                    {
+                        if (info == null || string.IsNullOrWhiteSpace(info.Name))
+                        {
+                            continue;
+                        }
+                        sawImport = true;
+                        if (info.IsLinked)
+                        {
+                            sawLink = true;
+                        }
+                    }
+                }
+
+                if (sawImport && !sawLink)
+                {
+                    result.Note = "The CAD drawing in this model is imported, not linked - an import hides its file path, "
+                        + "so FlowTrace cannot read the drawing's own size tags. Select the imported DWG and delete it, "
+                        + "then Insert > Link CAD with the same file and position; or set tags.sourceFile in "
+                        + "flowtrace.config.json to the .dwg path.";
+                }
+                else
+                {
+                    result.Note = "No CAD link to read tags from. Link the DWG in Revit, put a labels CSV next to the .rvt, "
+                        + "or set tags.sourceFile in flowtrace.config.json.";
+                }
             }
             return result;
         }

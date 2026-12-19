@@ -12,7 +12,23 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
 - `update.cmd --source` now pins the checkout to `main` (fetch + checkout + fast-forward pull), so
   a source update always means the latest `main`; `--no-pull` still builds the checkout as-is.
 
+### Changed
+- **The drawing's own tag text wins over the layer mapping.** When a tag clearly names a different
+  system than the layer rule ("SAD.600x450" on a layer mapped to supply), the tag's system is used
+  and marked `from tag text`; a tag that agrees with the rule now confirms it. Previously an
+  explicit layer rule always won and tag text could never correct it.
+
 ### Fixed
+- **An imported DWG now feeds tag detection anyway.** FlowTrace matches the import's file name in
+  the project folder (falling back to the only DWG there) and reads size and system tags from that
+  file, instead of reporting "No CAD link to read tags from".
+- **A save batch Revit refuses is now reported as failures, not successes.** The chunked build
+  transactions had their `Commit()` result ignored, so a silently rolled-back batch still counted
+  as "Created N elements". Every run in a refused batch now counts as failed with an issue, and a
+  group that will not save reports that nothing was written to the model.
+- **The tag source calls out an imported DWG.** When the drawing sits in the model as an import
+  (which hides its file path), FlowTrace cannot read the drawing's own size tags; the note now says
+  so and points at Insert > Link CAD or `tags.sourceFile`.
 - **The updater runs on stock Windows PowerShell 5.1 again.** `update.cmd --source` (and the
   shortcut's **Y**) aborted with a raw git line such as `From https://...` shown as the error:
   PS 5.1 turns `2>&1`-redirected native stderr into terminating errors under
