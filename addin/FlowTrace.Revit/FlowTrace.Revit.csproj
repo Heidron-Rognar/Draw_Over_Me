@@ -40,7 +40,8 @@
   <!--
     DWG size tags: ACadSharp reads the drawing file directly (MIT, pure C#, R14 through AutoCAD 2018+).
     The Revit API never exposes text from imported or linked CAD, so the drawing file itself is the
-    tag source. CopyLocalLockFileAssemblies keeps ACadSharp and its dependencies in the package.
+    tag source. Like System.Text.Json, ACadSharp.dll (and its net48 dependency System.Memory) lands in
+    the build output and is staged into the release package.
   -->
   <ItemGroup>
     <PackageReference Include="ACadSharp" Version="3.8.67" />
