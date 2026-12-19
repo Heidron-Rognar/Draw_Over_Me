@@ -41,7 +41,9 @@ namespace FlowTrace.Core.Tags
         {
             if (!HasSource)
             {
-                return "No size tag file. Sizes stay on layer rules.";
+                return "No size tag file. Size text is read from a DXF or a Text,X,Y CSV of the drawing - "
+                     + "Revit does not expose the text inside an imported DWG, so the DWG itself is not enough. "
+                     + "Sizes fall back to layer rules and the measured width.";
             }
             return string.Format(
                 CultureInfo.InvariantCulture,

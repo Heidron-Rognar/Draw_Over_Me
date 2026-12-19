@@ -2,6 +2,15 @@
 
 All notable changes to FlowTrace. Version numbers match `VERSION` and the git tag.
 
+## 0.3.2 — readable mapping window, clearer tag note
+
+- The mapping window's **Detection settings** strip was a single row of eight controls and overlapped
+  itself once "Duct aspect ratio" was added (labels clipped, numbers on top of each other). It is now a
+  4 x 2 grid with fixed spacing, and the button row grew so "Auto-guess unmapped" stops wrapping.
+- The preview note about tags now says where the text comes from: *"Size text is read from a DXF or a
+  Text,X,Y CSV of the drawing - Revit does not expose the text inside an imported DWG, so the DWG
+  itself is not enough."*
+
 ## 0.3.1 — a tag always outranks the aspect ratio
 
 - A size tag that disagrees with a height derived from `ductAspectRatio` no longer raises a false
