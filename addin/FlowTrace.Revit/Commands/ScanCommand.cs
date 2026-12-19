@@ -13,8 +13,12 @@ using FlowTrace.Ui;
 
 namespace FlowTrace.Commands
 {
-    /// <summary>Step 1: read the CAD overlay and show what is there. Read-only.</summary>
-    [Transaction(TransactionMode.ReadOnly)]
+    /// <summary>
+    /// Step 1: read the CAD overlay and show what is there. The scan itself changes nothing, but
+    /// "Map layers now" chains into mapping, preview and build, so the command must be Manual:
+    /// Revit refuses to open the build's transaction group inside a ReadOnly command.
+    /// </summary>
+    [Transaction(TransactionMode.Manual)]
     public sealed class ScanCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)

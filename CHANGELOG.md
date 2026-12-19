@@ -2,6 +2,19 @@
 
 All notable changes to FlowTrace. Version numbers match `VERSION` and the git tag.
 
+## Unreleased
+
+### Fixed
+- **Build launched from the Scan / Mapping / Preview / Size tags dialogs no longer fails with
+  "Cannot modify the document for either a read-only external command is being executed, or changes
+  to the document are temporarily disabled."** Those commands were declared
+  `[Transaction(TransactionMode.ReadOnly)]` but chain into `BuildCommand.RunBuild`
+  ("Map layers now" → "Preview now" → "Build from this preview"), so Revit refused
+  `TransactionGroup.Start()` on the very first run and every such build rolled back with 0 elements
+  written. `Scan`, `Mapping`, `Preview` and `Size tags` are `Manual` now (which opens no transaction
+  by itself — `RouteBuilder` remains the only writer, behind its confirm dialog and rollback);
+  `Take-off`, `Config`, `Update` and `Help` stay `ReadOnly`.
+
 ## 0.5.0 — systems detected on unmapped layers
 
 A layer the rule list does not cover is no longer always left unmapped: FlowTrace now reads the

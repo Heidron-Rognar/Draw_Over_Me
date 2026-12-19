@@ -14,7 +14,9 @@ namespace FlowTrace.Commands
     /// imported or linked DWG, so FlowTrace reads the drawing file itself (the linked DWG, or a
     /// DXF / CSV export) and tests the join before anything is saved or built.
     /// </summary>
-    [Transaction(TransactionMode.ReadOnly)]
+    // Manual, not ReadOnly: finishing this window runs the preview, whose "Build from this
+    // preview" link opens RouteBuilder's transaction group - refused inside a ReadOnly command.
+    [Transaction(TransactionMode.Manual)]
     public sealed class TagsCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
