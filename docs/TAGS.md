@@ -69,6 +69,7 @@ say so. Prefer linking.
 | Situation | Result |
 | --- | --- |
 | Tag almost as close to a second run (`< 1.2 × distance`), or 500–3000 mm away with a competitor inside 1.5 × | `ambiguous` — not applied (`allowAmbiguous` can override, per project) |
+| Two runs of the same system meeting at a shared endpoint (one duct split in two) | applied to the nearer half, flagged `size tag at joint` — the tag is not guessing which half of the same duct |
 | Rectangular size (`600x400`) on a pipe run | `size conflict` — not applied |
 | Round size (`DN150`) on a run already known to be rectangular | `size conflict` — not applied |
 | Nothing within `maxLeaderMm` (default 3000 mm) | `unmatched` |

@@ -208,6 +208,7 @@ namespace FlowTrace.Core.Model
         public const string SizeConflict = "size conflict";
         public const string SizeFromTag = "size from tag";
         public const string SizeByLeader = "size tag by leader";
+        public const string SizeAtJoint = "size tag at joint";
         public const string TypeMissing = "revit type missing";
         public const string SizeNotSettable = "size not settable";
         public const string AlreadyInModel = "already in model";

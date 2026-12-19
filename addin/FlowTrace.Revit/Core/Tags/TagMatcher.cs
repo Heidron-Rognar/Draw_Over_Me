@@ -75,6 +75,7 @@ namespace FlowTrace.Core.Tags
         {
             public Candidate Candidate;
             public CadSegment Segment;
+            public CadSegment Second;
             public double DistanceMm;
             public double SecondMm;
         }
@@ -223,11 +224,23 @@ namespace FlowTrace.Core.Tags
                 }
 
                 double ambiguityFactor = byLeader ? 1.5 : 1.2;
-                if (hit.SecondMm > 0 && hit.SecondMm < hit.DistanceMm * ambiguityFactor
-                    && hit.SecondMm <= maxDistance && !options.AllowAmbiguous)
+                bool atJoint = false;
+                bool ambiguous = hit.SecondMm > 0
+                    && hit.SecondMm < hit.DistanceMm * ambiguityFactor + 1.0
+                    && hit.SecondMm <= maxDistance;
+                if (ambiguous && !options.AllowAmbiguous)
                 {
-                    summary.Ambiguous++;
-                    continue;
+                    if (hit.Second != null && IsSameRunJoint(hit.Segment, hit.Second))
+                    {
+                        // Two halves of one duct meeting at a joint: the tag describes both, so
+                        // picking the nearer half is not a guess about the size.
+                        atJoint = true;
+                    }
+                    else
+                    {
+                        summary.Ambiguous++;
+                        continue;
+                    }
                 }
 
                 if (used.Contains(segment))
@@ -253,7 +266,6 @@ namespace FlowTrace.Core.Tags
                 }
 
                 bool hadSize = segment.HasSize;
-                string previousSource = segment.SizeSource;
                 double? previousWidth = segment.WidthMm;
                 double? previousHeight = segment.HeightMm;
                 double? previousDiameter = segment.DiameterMm;
@@ -278,6 +290,10 @@ namespace FlowTrace.Core.Tags
 
                 segment.SizeSource = SizeSources.Tag;
                 segment.SizeText = hit.Candidate.Label.Text;
+                if (atJoint)
+                {
+                    segment.Flags.Add(SegmentFlags.SizeAtJoint);
+                }
                 if (byLeader)
                 {
                     segment.Flags.Add(SegmentFlags.SizeByLeader);
@@ -309,6 +325,20 @@ namespace FlowTrace.Core.Tags
                     summary.Notes.Add(stillUnknown + " run(s) still have no size and stay flagged.");
                 }
             }
+        }
+
+        /// <summary>True when the two runs are continuations of each other (shared endpoint, same system).</summary>
+        private static bool IsSameRunJoint(CadSegment first, CadSegment second)
+        {
+            const double snapMm = 50.0;
+            if (first == null || second == null || first.System != second.System)
+            {
+                return false;
+            }
+            return first.Start.DistanceMm2D(second.Start) <= snapMm
+                || first.Start.DistanceMm2D(second.End) <= snapMm
+                || first.End.DistanceMm2D(second.Start) <= snapMm
+                || first.End.DistanceMm2D(second.End) <= snapMm;
         }
 
         private static bool IsDifferent(
@@ -411,6 +441,7 @@ namespace FlowTrace.Core.Tags
                 {
                     Candidate = candidate,
                     Segment = first,
+                    Second = second,
                     DistanceMm = TracePoint.FeetToMm(firstDistance),
                     SecondMm = second == null ? 0 : TracePoint.FeetToMm(secondDistance)
                 });

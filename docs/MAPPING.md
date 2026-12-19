@@ -114,6 +114,7 @@ Rules of thumb:
 | `size conflict` | a tag, a layer size and the measured width disagree | confirm which is right and set it explicitly |
 | `size from tag` | a size tag was applied (informational) | nothing - the best case |
 | `size tag by leader` | the tag sits 500–3000 mm from the run and was unambiguous | check the tag really belongs to that run |
+| `size tag at joint` | the tag was equidistant to two halves of the same duct | nothing - both halves carry the same size |
 | `low confidence` | below the threshold (default 0.5) | review visually; excluded from Build by default |
 | `cad instance scaled` | the DWG import is not scale 1 | fix the import scale, then re-scan |
 | `closed outline` (exclusion) | closed polyline — riser, room, equipment | nothing, unless it really is a duct |
