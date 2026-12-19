@@ -645,7 +645,10 @@ function Invoke-SourceCheck {
     Push-Location $script:RepoRoot
     try {
         Write-Step 'Fetching origin...'
-        & git fetch --quiet origin 2>&1 | ForEach-Object { Write-Note $_ }
+        # No 2>&1 on any git call: Windows PowerShell 5.1 turns redirected native stderr into
+        # terminating NativeCommandError records under $ErrorActionPreference = 'Stop' - git
+        # prints normal progress ("From https://...") on stderr, which aborted the update.
+        & git fetch --quiet origin
         if ($LASTEXITCODE -ne 0) {
             throw 'git fetch origin failed - check the network and that the remote is named origin.'
         }
@@ -696,7 +699,8 @@ function Invoke-SourceBuild {
             Write-Step 'Updating to origin/main (use --no-pull to build the checkout as-is).'
             Push-Location $script:RepoRoot
             try {
-                & git fetch --quiet origin 2>&1 | ForEach-Object { Write-Note $_ }
+                # No 2>&1 - see the note in Invoke-SourceCheck (PS 5.1 + EAP Stop).
+                & git fetch --quiet origin
                 if ($LASTEXITCODE -ne 0) {
                     Write-Warn 'git fetch failed; building the checkout as it is.'
                 } else {
@@ -706,7 +710,7 @@ function Invoke-SourceBuild {
                     } else {
                         if ($branch -ne 'main') {
                             Write-Note "On branch '$branch' - switching to main."
-                            & git checkout main 2>&1 | ForEach-Object { Write-Note $_ }
+                            & git checkout main
                             if ($LASTEXITCODE -ne 0) {
                                 Write-Warn "git checkout main failed (local changes?); building '$branch' as it is."
                             } else {
@@ -714,7 +718,7 @@ function Invoke-SourceBuild {
                             }
                         }
                         if ($branch -eq 'main') {
-                            & git pull --ff-only origin main 2>&1 | ForEach-Object { Write-Note $_ }
+                            & git pull --quiet --ff-only origin main
                             if ($LASTEXITCODE -ne 0) {
                                 Write-Warn 'git pull failed; building the checkout as it is.'
                             }

@@ -13,6 +13,14 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
   a source update always means the latest `main`; `--no-pull` still builds the checkout as-is.
 
 ### Fixed
+- **The updater runs on stock Windows PowerShell 5.1 again.** `update.cmd --source` (and the
+  shortcut's **Y**) aborted with a raw git line such as `From https://...` shown as the error:
+  PS 5.1 turns `2>&1`-redirected native stderr into terminating errors under
+  `$ErrorActionPreference = 'Stop'`, and git prints normal progress on stderr. The git calls now
+  write straight to the console (`fetch`/`pull` stay `--quiet`), and `update.cmd` now normalizes
+  hyphenated flags, so `--no-pull`, `--no-hash-check` and `--local-zip` reach PowerShell as
+  `-nopull` / `-nohashcheck` / `-localzip` (parameter names contain no hyphens - which is why
+  `--no-pull` failed with "A parameter cannot be found ... 'no-pull'").
 - **Build launched from the Scan / Mapping / Preview / Size tags dialogs no longer fails with
   "Cannot modify the document for either a read-only external command is being executed, or changes
   to the document are temporarily disabled."** Those commands were declared

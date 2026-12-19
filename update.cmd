@@ -52,8 +52,14 @@ exit /b %RC%
 
 :Normalize
 rem Accepts "--flag" and "-flag" alike, and keeps quotes for paths with spaces.
+rem PowerShell parameter names contain no hyphens, so "--no-pull" has to arrive at the
+rem script as "-nopull" (it binds to -NoPull). Only arguments that start with a dash are
+rem treated as flags; values (paths, versions, years) keep their hyphens.
 set "VALUE=%~1"
-if "!VALUE:~0,2!"=="--" set "VALUE=-!VALUE:~2!"
+if not "!VALUE:~0,1!"=="-" goto :NormalizeValue
+set "VALUE=!VALUE:-=!"
+set "VALUE=-!VALUE!"
+:NormalizeValue
 set "WRAPPED=!VALUE!"
 echo(!VALUE!| findstr /C:" " >nul
 if not errorlevel 1 set "WRAPPED="!VALUE!""
