@@ -536,12 +536,12 @@ export function buildSamplePreview(): PreviewModel {
       unknownSizePolicy: "skip",
       profileName: "sample",
       sizeTagsEnabled: true,
-      tagSource: "M-101_HVAC_Level1.dxf",
+      tagSource: "M-101_HVAC_Level1.dwg",
       tagAlignment: "import-transform",
     },
     tags: {
-      sourceFile: "C:\\Projects\\Sample tower\\CAD\\M-101_HVAC_Level1.dxf",
-      kind: "dxf",
+      sourceFile: "C:\\Projects\\Sample tower\\CAD\\M-101_HVAC_Level1.dwg",
+      kind: "dwg",
       units: "mm",
       alignment: "import-transform",
       labelsRead: 214,
@@ -552,7 +552,7 @@ export function buildSamplePreview(): PreviewModel {
       conflicts: 2,
       matchRate: 0.9,
       notes: [
-        "Found next to the linked CAD: M-101_HVAC_Level1.dwg",
+        "Read directly from the linked DWG: M-101_HVAC_Level1.dwg",
         "Tags placed with the 'import-transform' alignment.",
         "9 size labels did not land within 500 mm of a traced run.",
       ],
@@ -570,7 +570,7 @@ export function buildSamplePreview(): PreviewModel {
     notes: [
       "Synthetic sample - no project data. Load a real preview.json from the add-in to review your own drawing.",
       "Paired-edge detection used: 268 edges paired, 12 unpaired.",
-      "118 of 131 size tag(s) applied from M-101_HVAC_Level1.dxf (DXF, import-transform). 4 ambiguous, 9 unmatched, 2 conflict(s).",
+      "118 of 131 size tag(s) applied from M-101_HVAC_Level1.dwg (DWG, import-transform). 4 ambiguous, 9 unmatched, 2 conflict(s).",
     ],
     counts: {
       segments: 0,

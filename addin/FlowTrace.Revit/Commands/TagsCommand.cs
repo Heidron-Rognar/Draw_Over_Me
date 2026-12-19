@@ -11,8 +11,8 @@ namespace FlowTrace.Commands
 {
     /// <summary>
     /// Step 2b: duct and pipe sizes come from the drawing's tags. Revit cannot read text out of an
-    /// imported or linked DWG, so this window pairs the drawing with a DXF/CSV of the same labels and
-    /// tests the join before anything is saved or built.
+    /// imported or linked DWG, so FlowTrace reads the drawing file itself (the linked DWG, or a
+    /// DXF / CSV export) and tests the join before anything is saved or built.
     /// </summary>
     [Transaction(TransactionMode.ReadOnly)]
     public sealed class TagsCommand : IExternalCommand
@@ -35,7 +35,7 @@ namespace FlowTrace.Commands
                 {
                     Dialogs.Info("FlowTrace - size tags",
                         "No CAD found in this view yet.\r\n\r\n"
-                        + "Link or import the drawing first (a DXF of the labels is enough to test the file).\r\n\r\n"
+                        + "Link or import the drawing first (a DWG on its own is enough to test the file).\r\n\r\n"
                         + string.Join("\r\n", scan.Warnings.ToArray()));
                     return Result.Cancelled;
                 }

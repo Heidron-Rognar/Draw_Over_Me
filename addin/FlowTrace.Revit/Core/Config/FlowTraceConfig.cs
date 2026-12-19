@@ -258,21 +258,21 @@ namespace FlowTrace.Core.Config
 
     /// <summary>
     /// Size tags: the drawing's own annotations are the primary size source.
-    /// Revit never exposes text from an imported or linked DWG, so the text is read from a
-    /// DXF (or CSV) of the same drawing and joined to the traced runs by position.
+    /// Revit never exposes text from an imported or linked DWG, so the text is read from the
+    /// drawing file itself (DWG, or a DXF / CSV export) and joined to the traced runs by position.
     /// </summary>
     public sealed class TagsOptions
     {
         /// <summary>When false, sizes come from layer rules only (the old behaviour).</summary>
         public bool Enabled { get; set; } = true;
 
-        /// <summary>Path to a .dxf or .csv of labels. Empty = look next to the CAD link, then the .rvt.</summary>
+        /// <summary>Path to the .dwg (or a .dxf / .csv) of labels. Empty = the linked DWG, then a DXF / CSV next to it, then the .rvt.</summary>
         public string SourceFile { get; set; } = "";
 
-        /// <summary>auto | dxf | csv</summary>
+        /// <summary>auto | dwg | dxf | csv</summary>
         public string SourceKind { get; set; } = "auto";
 
-        /// <summary>auto | mm | cm | m | inch | ft. "auto" uses the DXF header, then mm.</summary>
+        /// <summary>auto | mm | cm | m | inch | ft. "auto" uses the drawing header ($INSUNITS), then mm.</summary>
         public string LabelUnits { get; set; } = "auto";
 
         /// <summary>auto | import-transform | identity | bounds-fit</summary>
@@ -292,7 +292,7 @@ namespace FlowTrace.Core.Config
 
         public void Clamp()
         {
-            SourceKind = NormalizeChoice(SourceKind, "auto", "auto", "dxf", "csv");
+            SourceKind = NormalizeChoice(SourceKind, "auto", "auto", "dwg", "dxf", "csv");
             LabelUnits = FlowTrace.Core.Tags.LabelUnits.Normalize(LabelUnits);
             Alignment = NormalizeChoice(Alignment, "auto", "auto", "import-transform", "identity", "bounds-fit");
             MaxDistanceMm = Clamp(MaxDistanceMm, 50, 5000);

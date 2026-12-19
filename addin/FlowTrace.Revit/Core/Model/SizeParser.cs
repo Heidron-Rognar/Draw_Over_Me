@@ -216,8 +216,12 @@ namespace FlowTrace.Core.Model
             }
             if (size.WidthMm.HasValue && size.HeightMm.HasValue)
             {
-                segment.Shape = size.WidthMm.Value - size.HeightMm.Value < 1 ? DuctShape.Round : DuctShape.Rectangular;
-                if (segment.Shape == DuctShape.Round)
+                // A square tag ("350x350") is a square duct, not a round one: only a diameter hint
+                // (Ø / DN / DIA, or a bare single number) means round. Two equal dimensions written
+                // as "AxB" are how square ducts are tagged on an MEP plan.
+                bool round = !size.RectHint && size.WidthMm.Value - size.HeightMm.Value < 1;
+                segment.Shape = round ? DuctShape.Round : DuctShape.Rectangular;
+                if (round)
                 {
                     segment.DiameterMm = size.WidthMm;
                 }

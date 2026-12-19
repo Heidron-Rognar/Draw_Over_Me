@@ -1,46 +1,52 @@
 # Size tags (sizes from the drawing's annotation)
 
 Duct and pipe sizes are read from the **tags in the drawing**, not from layer names. This page explains
-why that needs a second file, what happens when it goes wrong, and how to keep it honest.
+how the tags get from the drawing into FlowTrace, what happens when it goes wrong, and how to keep it
+honest.
 
-## Why a second file
+## The DWG is enough
 
 The Revit API does not expose text from an imported or linked DWG. `ImportInstance` gives FlowTrace
 geometry, layers and a transform — and nothing else. There is no `TextNote` for CAD content, so
 "read the tag in Revit" is not possible, by design of the API.
 
-FlowTrace therefore reads the text from the **drawing file itself**, outside Revit, and joins it to the
-traced runs by position:
+FlowTrace therefore reads the text from the **drawing file itself**, outside Revit, with ACadSharp, and
+joins it to the traced runs by position. The DWG that is linked into Revit is the tag source: link the
+drawing, open **Size tags**, press **Test**. No `SAVEAS > DXF` step.
 
 ```
 M-101.dwg  ──linked──►  Revit  ──►  FlowTrace traces the lines   (geometry, in project coordinates)
-M-101.dxf  ──read────►  FlowTrace  ──►  labels with x, y, text    (RAW drawing coordinates)
-                                            │
+    │
+    └──────read────────────────────►  FlowTrace reads TEXT / MTEXT / ATTRIB / ATTDEF / MLEADER
+                                            │                        (RAW drawing coordinates)
                                             ▼
                        TagMatcher: place the labels with the CAD link's transform, then attach each
                        size label to the nearest run (≤ maxDistanceMm) unless it is ambiguous.
 ```
 
-So you need a readable text export of the same drawing. Either:
+Accepted files, in the order FlowTrace looks for them:
 
-* **DXF** (recommended) — in AutoCAD `SAVEAS` → *AutoCAD 2018 DXF* (ASCII), same name and folder as the
-  DWG. FlowTrace reads `TEXT`, `MTEXT`, `ATTRIB` and `ATTDEF`, expands blocks (size tags are usually a
-  block with an attribute), and honours `$INSUNITS`. No manual column mapping.
+* **DWG** (default) — the linked drawing is read directly (`Core/Tags/DwgLabelReader.cs`). FlowTrace
+  reads `TEXT`, `MTEXT`, `ATTRIB`, `ATTDEF` and `MLEADER` text, expands blocks (size tags are usually a
+  block with an attribute), and honours `$INSUNITS`. DWG from R14 through AutoCAD 2018+ is supported.
+* **DXF** — still works, and is handy when you already have an export or the DWG is not on disk. Same
+  entities, same block expansion, honours `$INSUNITS`.
 * **CSV** — `DATAEXTRACTION` with `Text`, `X`, `Y` columns (any order, header discovered), or a
-  hand-made sheet. Useful when the DWG must not leave Revit's folder, or when the tags live in a
-  schedule.
+  hand-made sheet.
 
-DWG itself is binary; FlowTrace reports that and asks for a DXF (`Core/Tags/LabelReader.cs`).
+If the DWG cannot be read (old pre-R14 format, corrupt, password-protected) FlowTrace says so in the
+window and you can fall back to a DXF or CSV of the same drawing — it never guesses tag positions.
 
 ## Using it
 
-In Revit: **Size tags** → pick the file (or *Use CAD link*) → **Test** → **Save and preview**.
+In Revit: **Size tags** → leave the file empty to read the linked DWG (or pick a file, or *Use CAD
+link*) → **Test** → **Save and preview**.
 
 The test is free and read-only: it traces the CAD in memory, applies the tags and reports
 
 ```
-File:      C:\Projects\Tower\CAD\M-101.dxf
-Type:      dxf, units mm, placement import-transform
+File:      C:\Projects\Tower\CAD\M-101.dwg
+Type:      dwg, units mm, placement import-transform
 Labels:    214 read, 131 with a size
 Applied:   118 (90%)
 Skipped:   4 ambiguous, 9 unmatched, 2 conflict(s)
@@ -83,8 +89,8 @@ only when unambiguous and is flagged `size tag by leader` so a reviewer can chec
 
 ## Testing the reader
 
-`samples/tags/` holds a hand-written DXF and a CSV with a known content (9 labels, 6 of them sizes,
-plus three that must be ignored) and the expected counts. Link the DXF in a scratch project, open
+`samples/tags/` holds a DWG, a DXF and a CSV with the same known content (9 labels, 6 of them sizes,
+plus three that must be ignored) and the expected counts. Link `labels.dwg` in a scratch project, open
 **Size tags** and press **Test**: if the numbers do not match `samples/tags/README.md`, the reader is at
 fault, not your drawing. That page also has the checklist for testing a real drawing, the review page
 and CI.
@@ -96,8 +102,8 @@ and CI.
 * `maxLeaderMm` (3000) — the hard limit. Beyond this a tag is never used.
 * `allowAmbiguous` (false) — leave it off. Two nearby runs with one tag between them is exactly the
   case where a wrong size costs money.
-* `labelUnits` (`auto`) — `auto` uses the DXF header, then millimetres. If every tag misses, this is
-  the first thing to check (a drawing in inches or metres).
+* `labelUnits` (`auto`) — `auto` uses the drawing header (`$INSUNITS` in DWG and DXF), then
+  millimetres. If every tag misses, this is the first thing to check (a drawing in inches or metres).
 
 ## Outputs
 
@@ -110,8 +116,8 @@ and CI.
 ```jsonc
 "tags": {
   "enabled": true,
-  "sourceFile": "",          // empty = next to the linked DWG, then the .rvt
-  "sourceKind": "auto",      // auto | dxf | csv
+  "sourceFile": "",          // empty = the linked DWG, then a DXF / labels CSV next to it, then the .rvt
+  "sourceKind": "auto",      // auto | dwg | dxf | csv
   "labelUnits": "auto",      // auto | mm | cm | m | inch | ft
   "alignment": "auto",       // auto | import-transform | identity | bounds-fit
   "maxDistanceMm": 500,
@@ -129,5 +135,5 @@ and CI.
   what `ambiguous` and the `size tag by leader` flag are for, and what the review page is for.
 * No OCR: a scanned or exploded-to-geometry drawing has no text to read. Text drawn as curves cannot be
   recovered, by any tool.
-* `TEXT` rotated onto its side is still read; text inside an xref that is *not* in the DXF export is
-  not (export with `XREF` bound, or run `ETRANSMIT`).
+* `TEXT` rotated onto its side is still read; text inside an xref that is *not* attached to the drawing
+  is not (bind the xref, or run `ETRANSMIT` so the xref travels with the file).

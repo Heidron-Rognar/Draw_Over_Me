@@ -8,7 +8,7 @@ CadScanner ──► ScanResult ──► CenterlineBuilder ──► RunCleaner
                  layers)        or centre lines)       dedupe)         policies)   │
                                                                                  ▼
 LabelSource ──► LabelReader ──► TagMatcher ─────────────────────► PreviewBuilder ──► preview.json
- (DXF / CSV)    (text + x,y)    (join tags to runs)                (contract)
+ (DWG/DXF/CSV)  (text + x,y)    (join tags to runs)                (contract)
                                                                         │
                                                                         ▼
                                   RouteBuilder ──► Reconciler ──► TakeoffExporter
@@ -114,14 +114,19 @@ the drawing file itself, outside Revit, and joined to the traced runs by positio
 
 ```
 LabelSource  ──►  LabelReader            ──►  TagMatcher                ──►  CadSegment.SizeSource = "tag"
-(configured       DXF: TEXT/MTEXT/ATTRIB      place every label, find the
- file, DXF next    with block expansion,      nearest run (≤ 500 mm), reject
- to the link, or   $INSUNITS units)            ambiguous and shape-mismatched
- labels CSV)      CSV: X,Y,Text columns        labels, write the size
+(configured       DWG: ACadSharp reader       place every label, find the
+ file, the        (TEXT/MTEXT/ATTRIB/ATTDEF/   nearest run (≤ 500 mm), reject
+ linked DWG, or    MLEADER, block expansion)   ambiguous and shape-mismatched
+ DXF / CSV)       DXF: same entities, parsed   labels, write the size
+                  CSV: X,Y,Text columns
 ```
 
-* `LabelSource` resolution order: `tags.sourceFile` in the config → a DXF/`-labels.csv` beside the
-  linked DWG → `flowtrace-labels.csv|dxf`, `labels.csv`, `tags.csv` next to the `.rvt`.
+* `LabelSource` resolution order: `tags.sourceFile` in the config → the linked DWG itself → a DXF /
+  `-labels.csv` beside that DWG → `flowtrace-labels.csv|dxf`, `labels.csv`, `tags.csv` next to the
+  `.rvt`.
+* `DwgLabelReader` (`Core/Tags/DwgLabelReader.cs`) reads the DWG with ACadSharp (MIT, pure C#, shipped
+  next to the add-in): model-space TEXT / MTEXT / ATTRIB / ATTDEF / MLEADER, block expansion with the
+  insert transform, `$INSUNITS`. A file it cannot read returns a warning, never an exception.
 * Placement (`tags.alignment`): `import-transform` uses the CAD link's own transform
   (`CadImportInfo.Transform`, captured by `CadScanner`), `identity` uses drawing coordinates as-is,
   `bounds-fit` scales one bounding box onto the other when the drawing was re-scaled. `auto` tries
@@ -132,8 +137,8 @@ LabelSource  ──►  LabelReader            ──►  TagMatcher            
 * The pass writes `FlowTrace/tags.json` and a `Tags` block in the preview, and adds one note to the
   preview so a reviewer can see what was read.
 
-DATEXTRACTION → CSV is the fallback for teams that cannot export a DXF; see
-[docs/TAGS.md](TAGS.md).
+DXF and DATAEXTRACTION → CSV remain as fallbacks (an old or unreadable DWG, or a drawing that is not
+on disk); see [docs/TAGS.md](TAGS.md).
 
 ## 7. Build (`Core/Revit/RouteBuilder.cs`)
 
@@ -182,7 +187,7 @@ names in `SizeSetter` or rename the project parameters; a failure is reported as
   ],
   "exclusions": [ { "layer": "S-COLS-STRUCT", "reason": "closed outline", "lengthMm": 0 } ],
   "tags": {
-    "sourceFile": "C:\\Projects\\Tower\\CAD\\M-101.dxf", "kind": "dxf", "units": "mm",
+    "sourceFile": "C:\\Projects\\Tower\\CAD\\M-101.dwg", "kind": "dwg", "units": "mm",
     "alignment": "import-transform", "labelsRead": 214, "labelsWithSize": 131,
     "applied": 118, "ambiguous": 4, "unmatched": 9, "conflicts": 2, "matchRate": 0.9
   },
@@ -212,9 +217,9 @@ preview and the buildable segments.
 
 ## 9. Extension points
 
-* **DWG text / sizes** — implemented for DXF and CSV (see §6 and [docs/TAGS.md](TAGS.md)). DWG itself
-  is still binary: a native DWG reader (ACadSharp / ODA) would remove the `SAVEAS > DXF` step, and
-  `LabelReader` is where it would plug in — it only has to return `LabelItem { XMm, YMm, Text }`.
+* **Other CAD formats** — DWG, DXF and CSV size tags are implemented (see §6 and
+  [docs/TAGS.md](TAGS.md)). Another format would plug into `LabelReader` and only has to return
+  `LabelItem { XMm, YMm, Text }`.
 * **Fittings** — `RouteBuilder` creates straight runs only. Fitting creation belongs in a follow-up that
   walks the snapped node graph and inserts elbows/tees at degree-2/degree-3 nodes.
 * **Agent assist** — `agent.md` scopes an optional agent to *propose* layer/size mappings. Any such

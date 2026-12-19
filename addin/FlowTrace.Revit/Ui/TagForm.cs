@@ -14,8 +14,8 @@ namespace FlowTrace.Ui
 {
     /// <summary>
     /// Where the size tags come from and how they are placed. Revit hides the text inside an imported
-    /// or linked DWG, so this window points FlowTrace at a DXF (or CSV) of the same drawing and lets the
-    /// user test the join before it is saved.
+    /// or linked DWG, so FlowTrace reads the drawing file itself - the linked DWG, or a DXF / CSV
+    /// export - and this window lets the user test the join before it is saved.
     /// </summary>
     public sealed class TagForm : Form
     {
@@ -65,13 +65,14 @@ namespace FlowTrace.Ui
                 AutoSize = false,
                 Dock = DockStyle.Fill,
                 Padding = new Padding(12, 2, 12, 6),
-                Text = "Revit does not expose text from imported or linked CAD. Point FlowTrace at a DXF or CSV of "
-                    + "the same drawing; tags are placed by position and a tag always wins over a layer-name or "
-                    + "measured size. A run whose tag cannot be read stays flagged - nothing is guessed."
+                Text = "Revit does not expose text from imported or linked CAD, so FlowTrace reads the DWG itself "
+                    + "(or a DXF / CSV of the same drawing when you have one). Tags are placed by position and a tag "
+                    + "always wins over a layer-name or measured size. A run whose tag cannot be read stays flagged - "
+                    + "nothing is guessed."
             };
 
             _sourcePath = new TextBox { Dock = DockStyle.Fill, Text = tags.SourceFile ?? "" };
-            _sourceKind = MakeCombo(new[] { "auto", "dxf", "csv" }, tags.SourceKind);
+            _sourceKind = MakeCombo(new[] { "auto", "dwg", "dxf", "csv" }, tags.SourceKind);
             _units = MakeCombo(new[] { "auto", "mm", "cm", "m", "inch", "ft" }, tags.LabelUnits);
             _alignment = MakeCombo(new[] { "auto", "import-transform", "identity", "bounds-fit" }, tags.Alignment);
 
@@ -158,10 +159,10 @@ namespace FlowTrace.Ui
                 table.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
             }
 
-            AddRow(table, 0, "Tag file (DXF or CSV)", _sourcePath, MakeButton("Browse...", Browse));
+            AddRow(table, 0, "Tag file (DWG, DXF or CSV)", _sourcePath, MakeButton("Browse...", Browse));
             AddRow(table, 1, "", new Label
             {
-                Text = "Leave empty to use a DXF next to the linked DWG, then labels.csv next to the .rvt.",
+                Text = "Leave empty to read the linked DWG itself, then a DXF / labels.csv next to it.",
                 AutoSize = true,
                 ForeColor = Color.DimGray
             }, MakeButton("Use CAD link", UseLink));
@@ -188,7 +189,7 @@ namespace FlowTrace.Ui
             {
                 AutoSize = true,
                 ForeColor = Color.DimGray,
-                Text = "DXF: in AutoCAD run SAVEAS > DXF next to the DWG.  CSV: DATAEXTRACTION with Text, X and Y columns."
+                Text = "DWG: the linked drawing is read directly - no DXF export needed.  DXF / CSV also accepted."
             };
             table.Controls.Add(hint, 0, 8);
             table.SetColumnSpan(hint, 3);
@@ -313,8 +314,8 @@ namespace FlowTrace.Ui
         {
             using (OpenFileDialog dialog = new OpenFileDialog())
             {
-                dialog.Title = "Size tag source (DXF or CSV)";
-                dialog.Filter = "Drawing exchange (*.dxf)|*.dxf|Labels CSV (*.csv)|*.csv|All files (*.*)|*.*";
+                dialog.Title = "Size tag source (DWG, DXF or CSV)";
+                dialog.Filter = "AutoCAD drawing (*.dwg)|*.dwg|Drawing exchange (*.dxf)|*.dxf|Labels CSV (*.csv)|*.csv|All files (*.*)|*.*";
                 if (!string.IsNullOrWhiteSpace(_sourcePath.Text) && File.Exists(_sourcePath.Text))
                 {
                     try
@@ -339,7 +340,8 @@ namespace FlowTrace.Ui
             string first = null;
             foreach (string candidate in candidates)
             {
-                if (candidate.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase)
+                if (candidate.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase)
+                    || candidate.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase)
                     || candidate.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
                 {
                     first = candidate;
@@ -350,8 +352,8 @@ namespace FlowTrace.Ui
             if (first == null)
             {
                 MessageBox.Show(this,
-                    "No DXF or CSV was found next to the linked CAD or the .rvt project.\r\n\r\n"
-                    + "In AutoCAD: SAVEAS > DXF, save it next to the DWG (same name), then try again.",
+                    "No linked DWG, DXF or CSV was found for this project.\r\n\r\n"
+                    + "Link the DWG in Revit (or Browse to the drawing file) and try again.",
                     "FlowTrace - size tags",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
@@ -359,8 +361,9 @@ namespace FlowTrace.Ui
             }
 
             _sourcePath.Text = first;
-            _sourceKind.SelectedIndex = Math.Max(0, _sourceKind.Items.IndexOf(
-                first.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "dxf"));
+            string kind = first.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? "dwg"
+                : first.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) ? "csv" : "dxf";
+            _sourceKind.SelectedIndex = Math.Max(0, _sourceKind.Items.IndexOf(kind));
             _status.Text = "Using " + Path.GetFileName(first);
         }
 

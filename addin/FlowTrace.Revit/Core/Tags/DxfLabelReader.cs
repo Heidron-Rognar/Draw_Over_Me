@@ -181,7 +181,16 @@ namespace FlowTrace.Core.Tags
                     }
                     double x;
                     double y;
-                    transform.Apply(entity.Number(10, 0), entity.Number(20, 0), out x, out y);
+                    // Justified TEXT/ATTRIB/ATTDEF are anchored at the alignment point (11/21); left /
+                    // baseline text at the insert point (10/20). Same rule as the DWG reader.
+                    bool justified = entity.Type != "MTEXT"
+                        && (entity.Int(72, 0) != 0 || entity.Int(73, 0) != 0 || entity.Int(74, 0) != 0)
+                        && (Math.Abs(entity.Number(11, 0)) > 1e-9 || Math.Abs(entity.Number(21, 0)) > 1e-9);
+                    transform.Apply(
+                        justified ? entity.Number(11, 0) : entity.Number(10, 0),
+                        justified ? entity.Number(21, 0) : entity.Number(20, 0),
+                        out x,
+                        out y);
                     output.Add(new LabelItem
                     {
                         XMm = x,
@@ -223,7 +232,10 @@ namespace FlowTrace.Core.Tags
                     Collect(block.Entities, inner, blocks, output, warnings, depth + 1, hasAttributes);
                     if (hasAttributes)
                     {
-                        Collect(entity.Children, inner, blocks, output, warnings, depth + 1, false);
+                        // ATTRIB children store their own insertion point (group 10/20) at the level that
+                        // owns the INSERT: WCS for a model-space insert, block-local for a nested one.
+                        // Applying the insert transform again would move the tag twice.
+                        Collect(entity.Children, transform, blocks, output, warnings, depth + 1, false);
                     }
                     for (int i = before; i < output.Count; i++)
                     {
@@ -382,7 +394,11 @@ namespace FlowTrace.Core.Tags
             string text = raw.Replace("%%d", "°").Replace("%%D", "°")
                 .Replace("%%c", "Ø").Replace("%%C", "Ø")
                 .Replace("%%p", "±").Replace("%%P", "±")
-                .Replace("%%%", "%");
+                .Replace("%%%", "%")
+                // Exported DXF stores newline/tab control characters as ^J / ^M / ^I; DWG text uses
+                // real line breaks. Collapse both so the same label reads the same from either file.
+                .Replace("^J", " ").Replace("^M", " ").Replace("^I", " ")
+                .Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
             return text.Trim();
         }
 

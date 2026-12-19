@@ -15,7 +15,7 @@ namespace FlowTrace.Core.Tags
         public double HeightMm { get; set; }
         public double RotationDeg { get; set; }
 
-        /// <summary>TEXT | MTEXT | ATTRIB | ATTDEF</summary>
+        /// <summary>TEXT | MTEXT | ATTRIB | ATTDEF | MLEADER</summary>
         public string Entity { get; set; } = "TEXT";
         public string BlockName { get; set; } = "";
 
@@ -33,7 +33,7 @@ namespace FlowTrace.Core.Tags
     public sealed class LabelSet
     {
         public string SourceFile { get; set; } = "";
-        public string Kind { get; set; } = "";       // dxf | csv
+        public string Kind { get; set; } = "";       // dwg | dxf | csv
         public string Units { get; set; } = "mm";    // units the coordinates were converted from
         public double UnitToMmFactor { get; set; } = 1;
         public List<LabelItem> Items { get; set; } = new List<LabelItem>();
@@ -96,7 +96,7 @@ namespace FlowTrace.Core.Tags
             }
         }
 
-        /// <summary>DXF header $INSUNITS (group 70). 0 = unitless, which we report as unknown.</summary>
+        /// <summary>Drawing $INSUNITS (DXF group 70 / DWG header). 0 = unitless, which we report as unknown.</summary>
         public static string FromInsUnits(int code)
         {
             switch (code)
@@ -125,7 +125,10 @@ namespace FlowTrace.Core.Tags
         }
     }
 
-    /// <summary>Reads tags from a DXF or a CSV of labels. DWG itself is not a text format - see the docs.</summary>
+    /// <summary>
+    /// Reads tags from the drawing file itself: DWG (native binary reader), DXF or a CSV of labels.
+    /// The DWG linked into Revit is the normal source; DXF and CSV remain available as exports.
+    /// </summary>
     public static class LabelReader
     {
         public static LabelSet Read(string path, TagsOptions options)
@@ -150,12 +153,9 @@ namespace FlowTrace.Core.Tags
             {
                 result = DxfLabelReader.Read(path, units);
             }
-            else if (extension == ".dwg")
+            else if (kind == "dwg" || (kind == "auto" && extension == ".dwg"))
             {
-                result = new LabelSet { SourceFile = path, Kind = "dwg" };
-                result.Warnings.Add(
-                    "DWG is a binary format and its text is not exposed by the Revit API. Save the drawing as DXF " +
-                    "next to the DWG (SAVEAS > DXF), or run DATAEXTRACTION in AutoCAD to a CSV of Text/X/Y.");
+                result = DwgLabelReader.Read(path, units);
             }
             else
             {

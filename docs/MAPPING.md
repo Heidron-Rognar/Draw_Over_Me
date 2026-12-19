@@ -61,9 +61,9 @@ review page), so a take-off can be audited.
 ```jsonc
 "tags": {
   "enabled": true,
-  "sourceFile": "",              // empty = look next to the linked DWG, then the .rvt
-  "sourceKind": "auto",          // auto | dxf | csv
-  "labelUnits": "auto",          // auto | mm | cm | m | inch | ft (auto = DXF $INSUNITS, else mm)
+  "sourceFile": "",              // empty = the linked DWG, then a DXF / labels CSV next to it, then the .rvt
+  "sourceKind": "auto",          // auto | dwg | dxf | csv
+  "labelUnits": "auto",          // auto | mm | cm | m | inch | ft (auto = drawing $INSUNITS, else mm)
   "alignment": "auto",           // auto | import-transform | identity | bounds-fit
   "maxDistanceMm": 500,          // a tag this close to a run belongs to it
   "maxLeaderMm": 3000,           // never trust a tag further away than this

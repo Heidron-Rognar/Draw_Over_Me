@@ -1,20 +1,21 @@
 # Tag fixtures — check the reader before trusting it on a real drawing
 
-Two tiny label files with a known, fixed content. Use them to prove that FlowTrace reads tags, and to
-prove that it *refuses* text that is not a size. Both cover the cases that actually break in practice:
-blocks with attributes, a rotated block, MTEXT formatting codes, `600W x 400H`, and words that look a
-bit like sizes (`ROOM 101`, `LEVEL 2`, `FCU-03`).
+Three tiny label files with the same known, fixed content. Use them to prove that FlowTrace reads tags
+straight from a DWG, and to prove that it *refuses* text that is not a size. They cover the cases that
+actually break in practice: blocks with attributes, a rotated block, MTEXT formatting codes,
+`600W x 400H`, and words that look a bit like sizes (`ROOM 101`, `LEVEL 2`, `FCU-03`).
 
 | File | What it is |
 | --- | --- |
-| `labels.dxf` | hand-written ASCII DXF (mm, `$INSUNITS = 4`): two tag blocks, an `MTEXT`, six `TEXT` items, one undefined block reference |
+| `labels.dwg` | AutoCAD 2007 (AC1021) drawing in mm with the tags below — 9 labels read, no warnings |
+| `labels.dxf` | the same content as ASCII DXF (`$INSUNITS = 4`), including one undefined block reference |
 | `labels.csv` | `Text,X,Y` columns, the shape `DATAEXTRACTION` produces |
 
-Neither is a drawing: they contain no duct or pipe geometry, only annotation.
+None is a full drawing: they contain no duct or pipe geometry, only annotation.
 
 ## Expected result
 
-`labels.dxf` — **9 labels read, 6 with a size**:
+`labels.dwg` and `labels.dxf` — **9 labels read, 6 with a size**:
 
 | Text | Entity | Position (mm) | Parsed as |
 | --- | --- | --- | --- |
@@ -28,7 +29,8 @@ Neither is a drawing: they contain no duct or pipe geometry, only annotation.
 | `LEVEL 2` | TEXT | 6000, 20000 | ignored |
 | `FCU-03` | TEXT | 7000, 20000 | ignored |
 
-plus one warning: `Block 'MISSING-TAG' is not defined in the DXF; its tags were skipped.`
+`labels.dwg` has no warning. `labels.dxf` adds one because of its undefined block reference:
+`Block 'MISSING-TAG' is not defined in the DXF; its tags were skipped.`
 
 `labels.csv` — **5 rows read, 4 with a size** (the fifth is `ROOM 101`).
 
@@ -39,13 +41,14 @@ the file rather than the run.
 
 ### In Revit, on a scratch project (5 minutes)
 
-1. New project → Level 1 plan → **Link CAD** → `samples/tags/labels.dxf` (Origin to Origin).
+1. New project → Level 1 plan → **Link CAD** → `samples/tags/labels.dwg` (Origin to Origin).
    No duct geometry is needed; the point is the text.
-2. FlowTrace tab → **Size tags** → *Browse* → the same `labels.dxf` → **Test**.
+2. FlowTrace tab → **Size tags** → leave the file empty (or *Use CAD link*) → **Test**. Leave
+   *Tag file* empty and FlowTrace reads the linked DWG itself.
 3. Expected in the window:
 
    ```
-   Type:      dxf, units mm, placement -
+   Type:      dwg, units mm, placement -
    Labels:    9 read, 6 with a size
    Applied:   0 (0%)
               (no traced run to place them on yet - the file and the tag text are readable)
@@ -55,16 +58,13 @@ the file rather than the run.
    (`placement -` because there is no run to place a tag on; the notes say "Nothing was traced, so no
    tag could be placed on a run." That is the expected result here.)
 
-   Then repeat with `labels.csv`: **5 read, 4 with a size**.
+   Then repeat with `labels.dxf` and `labels.csv`: the same 9 labels (6 sizes) and 5 rows (4 sizes).
 4. Nothing was written: the *Test* button only reads. Close the window with *Cancel*.
-
-If Revit refuses to link the hand-written DXF (it is a minimal file, not an AutoCAD export), use
-`labels.csv` for the reader check and a DXF exported from your own drawing for the block check.
 
 ### On a real drawing (the test that matters)
 
-1. In AutoCAD: `SAVEAS` → *DXF* next to the DWG (same name), or `DATAEXTRACTION` → `Text, X, Y` CSV.
-2. Revit → **Size tags** → pick that file → **Test**.
+1. Link the real DWG in Revit (you are done — no export step).
+2. Revit → **Size tags** → leave the file empty → **Test**.
 3. Read the numbers before saving:
    * `Applied` should be roughly the number of visible size tags in the drawing. Under ~80 % means the
      tags are not landing: check *Drawing units* first, then *Placement*.

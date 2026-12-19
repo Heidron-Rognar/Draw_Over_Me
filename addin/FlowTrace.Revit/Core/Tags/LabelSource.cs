@@ -20,8 +20,8 @@ namespace FlowTrace.Core.Tags
 
     /// <summary>
     /// Finds the file that carries the drawing's size tags. Revit gives us the CAD link path (and
-    /// nothing else about its text), so the rules are: configured file, then a DXF next to the linked
-    /// DWG, then a labels CSV next to the .rvt.
+    /// nothing else about its text), so the rules are: configured file, then the linked DWG itself,
+    /// then a DXF / labels CSV next to it, then anything obvious in the .rvt folder.
     /// </summary>
     public static class LabelSource
     {
@@ -61,9 +61,25 @@ namespace FlowTrace.Core.Tags
                 result.Note = "Configured tag file not found: " + configured;
             }
 
-            // 2. A DXF beside the linked DWG (same drawing, text readable).
+            // 2. The linked DWG itself: FlowTrace reads its text directly, no DXF export needed.
+            //    A sibling DXF / labels CSV is only used when the DWG file is not on disk.
             if (scan != null && scan.Imports != null)
             {
+                foreach (CadImportInfo import in scan.Imports)
+                {
+                    if (import == null || string.IsNullOrWhiteSpace(import.SourcePath))
+                    {
+                        continue;
+                    }
+                    if (import.SourcePath.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase)
+                        && File.Exists(import.SourcePath))
+                    {
+                        result.Path = import.SourcePath;
+                        result.Kind = "dwg";
+                        result.Note = "Read directly from the linked DWG: " + Path.GetFileName(import.SourcePath);
+                        return result;
+                    }
+                }
                 foreach (CadImportInfo import in scan.Imports)
                 {
                     if (import == null || string.IsNullOrWhiteSpace(import.SourcePath))
@@ -109,13 +125,13 @@ namespace FlowTrace.Core.Tags
 
             if (string.IsNullOrEmpty(result.Note))
             {
-                result.Note = "No tag file found. Put a DXF of the drawing (or a labels CSV) next to the .rvt, "
+                result.Note = "No CAD link to read tags from. Link the DWG in Revit, put a labels CSV next to the .rvt, "
                     + "or set tags.sourceFile in flowtrace.config.json.";
             }
             return result;
         }
 
-        /// <summary>All places worth offering as a starting point in the tags window.</summary>
+        /// <summary>All places worth offering as a starting point in the tags window (the linked DWG first).</summary>
         public static List<string> Candidates(ScanResult scan)
         {
             List<string> paths = new List<string>();
@@ -162,6 +178,7 @@ namespace FlowTrace.Core.Tags
 
                 string[] probes =
                 {
+                    Path.Combine(directory, name + ".dwg"),
                     Path.Combine(directory, name + ".dxf"),
                     Path.Combine(directory, name + "-labels.csv"),
                     Path.Combine(directory, name + ".labels.csv"),
@@ -194,7 +211,7 @@ namespace FlowTrace.Core.Tags
         public static string KindFromPath(string path, string configured)
         {
             string kind = string.IsNullOrWhiteSpace(configured) ? "auto" : configured.Trim().ToLowerInvariant();
-            if (kind == "dxf" || kind == "csv")
+            if (kind == "dwg" || kind == "dxf" || kind == "csv")
             {
                 return kind;
             }

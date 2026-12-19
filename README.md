@@ -15,7 +15,7 @@ until you have seen every run, every flag and every exclusion.
           |
    Layer mapping         ->  duct / CHW systems, tolerances, level
           |
-   Size tags (read only) ->  duct / pipe sizes from the drawing's tags (DXF or CSV)
+   Size tags (read only) ->  duct / pipe sizes from the drawing's tags (read from the DWG)
           |
    Preview (read only)   ->  FlowTrace/preview-latest.json  +  browser review page
           |
@@ -51,10 +51,10 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 1. **Scan CAD** — pick the level/view where the DWG sits, read every curve.
 2. **Layer mapping** — map each CAD layer to a system (`duct-supply`, `chw-return`, …) or `ignore`.
    Unmapped layers are reported, never guessed silently.
-3. **Size tags** — point FlowTrace at a DXF (or a `Text,X,Y` CSV) of the same drawing. Duct and pipe
-   sizes come from the drawing's own tags; a tag beats a layer rule, and a tag that cannot be placed
-   unambiguously is reported instead of guessed. Revit never exposes imported CAD text, which is why
-   this is a separate file — see [docs/TAGS.md](docs/TAGS.md).
+3. **Size tags** — the linked DWG is read directly (Revit never exposes imported CAD text, so FlowTrace
+   reads the drawing file itself; a DXF or `Text,X,Y` CSV also works). Duct and pipe sizes come from
+   the drawing's own tags; a tag beats a layer rule, and a tag that cannot be placed unambiguously is
+   reported instead of guessed — see [docs/TAGS.md](docs/TAGS.md).
 4. **Preview** — writes `FlowTrace/preview-latest.json` next to your `.rvt`.
 5. **Review page** — the browser app in `web/`:
 
@@ -81,16 +81,15 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 | Runs | Single-line centre-line layers **or** paired-edge ducts. The mode is detected per layer (`auto`) or forced in config. |
 | Cleaning | Endpoint snapping, collinear merging, duplicate removal, minimum length, per-system dedupe. |
 | Sizes | From the drawing's **size tags** first (`600x400`, `DN150`, `Ø200`), then `layer rule size`, then the layer name, then the paired-edge width. Every run records where its size came from (`sizeSource`). Unknown sizes are flagged, and by default **not built**. |
-| Tags | Read from a DXF or `Text,X,Y` CSV of the same drawing, joined to the traced runs by position using the CAD link's transform. Ambiguous, far-away and shape-mismatched tags are reported, never applied. |
+| Tags | Read straight from the linked DWG (or a DXF / `Text,X,Y` CSV of the same drawing), joined to the traced runs by position using the CAD link's transform. Ambiguous, far-away and shape-mismatched tags are reported, never applied. |
 | Levels | Level of the CAD import, else nearest level below, else the lowest level; can be forced by name. Elevation = level + per-system offset. |
 | Build | `Duct.Create` / `Pipe.Create` with types and system types that already exist in the project. Sizes applied by parameter name. |
 | Traceability | Every created element carries its CAD `SourceId` in extensible storage + comments, so re-runs skip duplicates and quantities reconcile. |
 | Failures | Per-element error log, failure ratio threshold, automatic rollback of the whole group. |
 
-**Explicitly out of scope today:** fittings and transitions, hangers, insulation, equipment, reading
-text straight out of a **DWG** (the Revit API does not expose it, and the format is binary — export a
-DXF or a `Text,X,Y` CSV instead, see [docs/TAGS.md](docs/TAGS.md)), OCR of vectorised drawings, and any
-pricing. Straight runs only, flagged honestly.
+**Explicitly out of scope today:** fittings and transitions, hangers, insulation, equipment, CAD
+formats other than DWG/DXF, OCR of vectorised drawings, and any pricing. Straight runs only, flagged
+honestly.
 
 ---
 
@@ -142,7 +141,7 @@ docs/                        architecture, mapping rules, updating, building, re
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | pipeline, algorithms, JSON contracts, extension points |
 | [docs/MAPPING.md](docs/MAPPING.md) | layer rules, size parsing, tolerance tuning |
-| [docs/TAGS.md](docs/TAGS.md) | size tags: DXF/CSV export, placement, refusals, config |
+| [docs/TAGS.md](docs/TAGS.md) | size tags: reading the DWG, placement, refusals, config |
 | [docs/UPDATING.md](docs/UPDATING.md) | updater internals, install layout, releases, troubleshooting |
 | [docs/BUILDING.md](docs/BUILDING.md) | building locally, offline builds, CI matrix |
 | [docs/REVIEW-PAGE.md](docs/REVIEW-PAGE.md) | review page, decisions file, hosting |

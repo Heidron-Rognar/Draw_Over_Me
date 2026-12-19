@@ -2,6 +2,43 @@
 
 All notable changes to FlowTrace. Version numbers match `VERSION` and the git tag.
 
+## 0.4.0 — sizes straight from the DWG
+
+The linked drawing is now the tag source on its own: no `SAVEAS > DXF` export, no CSV export.
+
+### Add-in (`addin/`)
+- **New `Core/Tags/DwgLabelReader.cs`** reads `.dwg` with ACadSharp (MIT, pure C#, shipped next to the
+  add-in): model-space `TEXT`, `MTEXT`, `ATTRIB`, `ATTDEF` and `MLEADER` text, block expansion with
+  the insert transform, multi-line attribute values (`MText`), `%%c`/`%%d` and MTEXT formatting codes,
+  and `$INSUNITS` for drawing units. DWG from R14 through AutoCAD 2018+ is supported.
+- **`LabelSource`** now prefers the linked DWG itself, then a DXF / labels CSV next to it, then the
+  project folder. **`LabelReader`** dispatches `.dwg` to the new reader; `sourceKind` gains `dwg`
+  (`auto | dwg | dxf | csv`), and the **Size tags** window offers `.dwg` in the picker and *Use CAD
+  link* selects the linked DWG.
+- **Unreadable DWG degrades, never crashes:** an old, corrupt or password-protected file comes back as
+  a warning with the DXF/CSV fallback still available.
+- **Fixed two long-standing label placement bugs shared by DWG and DXF** (`DxfLabelReader`, new reader):
+  attribute values (`ATTRIB`) already carry world coordinates, but the insert transform was applied a
+  second time, moving every block tag; and justified text now anchors at its alignment point (group
+  11/21) instead of the insert point, matching AutoCAD's own placement. Newline/`^J`/`^M` control
+  characters in MTEXT and attribute values are collapsed so the same tag reads the same from either
+  file.
+- **Block tags with a non-zero base point, rotation or scale land where AutoCAD draws them.** The
+  insert transform is built with the DXF rule (translate · rotate · scale · translate(−base point))
+  instead of ACadSharp's `Insert.GetTransform()`, which subtracts the base point in world space.
+- **Fixed square duct tags (`350x350`) being read as round.** `SizeParser.Apply` treated equal
+  width and height as a diameter, so a square tag on an MEP plan such as `RAD.350x350` became Ø350 and
+  failed the shape check on a rectangular run. A tag written `AxB` stays rectangular; a diameter still
+  needs `Ø` / `DN` / `DIA` or a bare single number.
+- `ACadSharp` 3.8.67 package added (plus `System.Memory` on net48); `Verify-Package.ps1` fails the
+  release if `ACadSharp.dll` is missing from the package.
+
+### Samples & docs
+- New `samples/tags/labels.dwg` fixture with the same known content as `labels.dxf` (9 labels, 6
+  sizes); the DXF fixture's `ATTRIB` coordinates were corrected to world coordinates.
+- `docs/TAGS.md`, `docs/ARCHITECTURE.md`, `README.md` and the review-page sample describe the DWG as
+  the tag source, with DXF/CSV as fallbacks.
+
 ## 0.3.1 — a tag always outranks the aspect ratio
 
 - A size tag that disagrees with a height derived from `ductAspectRatio` no longer raises a false

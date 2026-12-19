@@ -37,6 +37,15 @@
     </Reference>
   </ItemGroup>
 
+  <!--
+    DWG size tags: ACadSharp reads the drawing file directly (MIT, pure C#, R14 through AutoCAD 2018+).
+    The Revit API never exposes text from imported or linked CAD, so the drawing file itself is the
+    tag source. CopyLocalLockFileAssemblies keeps ACadSharp and its dependencies in the package.
+  -->
+  <ItemGroup>
+    <PackageReference Include="ACadSharp" Version="3.8.67" />
+  </ItemGroup>
+
   <!-- .NET Framework 4.8 needs a few framework references and System.Text.Json from NuGet. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
@@ -49,6 +58,8 @@
 
   <ItemGroup>
     <None Include="FlowTrace.addin.template" CopyToOutputDirectory="PreserveNewest" />
+    <!-- ACadSharp (MIT) is the DWG reader; its licence travels with the add-in. -->
+    <None Include="THIRD-PARTY-NOTICES-ACadSharp.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

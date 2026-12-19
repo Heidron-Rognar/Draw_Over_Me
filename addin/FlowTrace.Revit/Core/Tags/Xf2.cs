@@ -4,7 +4,7 @@ namespace FlowTrace.Core.Tags
 {
     /// <summary>
     /// Minimal 2D affine transform: x' = A*x + C*y + TX, y' = B*x + D*y + TY.
-    /// Used to expand DXF block references (tags are usually blocks with an attribute).
+    /// Used to expand block references (tags are usually blocks with an attribute) in DWG and DXF.
     /// </summary>
     public struct Xf2
     {

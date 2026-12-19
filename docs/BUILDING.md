@@ -55,10 +55,17 @@ The references are `Private=false`, so Revit API assemblies are never copied int
 
 ```
 dist/Revit2024/FlowTrace.Revit.dll        staging folder (used by update.cmd --source)
-dist/Revit2024/System.Text.Json.dll       net48 dependency
-dist/FlowTrace-Revit2024-0.2.0.zip        release asset
-dist/FlowTrace-Revit2024-0.2.0.zip.sha256 hash, verified by update.cmd
+dist/Revit2024/ACadSharp.dll              DWG reader (size tags read straight from the .dwg)
+dist/Revit2024/System.Text.Json.dll       net48 dependency (plus System.Memory on net48)
+dist/Revit2024/THIRD-PARTY-NOTICES-ACadSharp.txt  ACadSharp MIT licence
+dist/FlowTrace-Revit2024-0.4.0.zip        release asset
+dist/FlowTrace-Revit2024-0.4.0.zip.sha256 hash, verified by update.cmd
 ```
+
+`ACadSharp` comes from NuGet (pinned in `addin/FlowTrace.Revit/FlowTrace.Revit.csproj`), so a machine
+building the add-in needs a NuGet restore (`dotnet restore` runs as part of the build). The package is
+delivered next to `FlowTrace.Revit.dll` and loaded by the add-in's own assembly resolver
+(`App.ResolveFromAddinFolder`); a package without it fails `tools/Verify-Package.ps1`.
 
 ## CI
 

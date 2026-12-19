@@ -69,6 +69,13 @@ try {
     if (-not (Test-Path $assembly)) { Fail 'FlowTrace.Revit.dll is missing.' }
     else { Note 'FlowTrace.Revit.dll present' }
 
+    # Native DWG tag reading needs ACadSharp next to the add-in; without it DWG tags silently degrade.
+    $dwgReader = Join-Path $root 'ACadSharp.dll'
+    if (-not (Test-Path $dwgReader)) { Fail 'ACadSharp.dll is missing - the add-in cannot read size tags from DWG files.' }
+    else { Note 'ACadSharp.dll present (DWG tag reader)' }
+    if (Test-Path (Join-Path $root 'THIRD-PARTY-NOTICES-ACadSharp.txt')) { Note 'ACadSharp licence notice present' }
+    else { Note 'ACadSharp licence notice not bundled (THIRD-PARTY-NOTICES-ACadSharp.txt).' }
+
     $versionFile = Join-Path $root 'VERSION'
     if (Test-Path $versionFile) {
         $packaged = (Get-Content $versionFile -Raw).Trim()

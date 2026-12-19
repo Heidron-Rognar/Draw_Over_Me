@@ -36,7 +36,7 @@ namespace FlowTrace.Ribbon
                     "Decides which layer becomes supply duct, return duct, exhaust, CHW supply or CHW return. Saved as exact-match rules in the config."),
                 MakeButton("FlowTraceTags", "Size\ntags", assemblyPath, "FlowTrace.Commands.TagsCommand",
                     "Sizes from the drawing's tags",
-                    "Reads duct and pipe size tags from a DXF or CSV of the same drawing (Revit never exposes imported CAD text) and joins them to the traced runs by position. A tag beats a layer rule; an unreadable tag stays flagged."),
+                    "Reads duct and pipe size tags straight from the linked DWG (no DXF export needed; DXF and CSV also work) and joins them to the traced runs by position. A tag beats a layer rule; an unreadable tag stays flagged."),
                 MakeButton("FlowTracePreview", "Preview", assemblyPath, "FlowTrace.Commands.PreviewCommand",
                     "Trace the CAD and review",
                     "Extracts centre lines (single-line or paired-edge drawings), snaps, merges and writes preview.json for the review page. Still read-only."));
