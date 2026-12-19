@@ -752,6 +752,14 @@ function Compare-VersionStrings {
 # ---------------------------------------------------------------- main
 
 try {
+    # Printed before anything that can fail, so a silent run is unmistakably "the script never
+    # started" rather than "the script failed quietly".
+    if (-not $Json) {
+        Write-Host ''
+        Write-Host '  FlowTrace updater' -ForegroundColor White
+        Write-Host "  PowerShell $($PSVersionTable.PSVersion)   $PSCommandPath" -ForegroundColor DarkGray
+    }
+
     if ($Help) {
         Show-Usage
         Exit-With 0
@@ -768,8 +776,6 @@ try {
     }
 
     if (-not $Json) {
-        Write-Host ''
-        Write-Host "  $($config.name) updater" -ForegroundColor White
         Write-Host "  repo: $($config.repository)   revit: $($years -join ', ')" -ForegroundColor DarkGray
     }
 
