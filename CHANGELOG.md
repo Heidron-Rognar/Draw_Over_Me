@@ -28,6 +28,15 @@ from the drawing file itself (DXF, or a `Text,X,Y` CSV) and joined to the traced
 - Config `tags` block (schema 3, defaults added on load); preview schema 3.
 - `Session.Pipeline.Preview` runs the tag pass between tracing and the preview build.
 
+### Updater (`update.cmd`)
+- Fixed the "property 'Count' cannot be found" failure on a repo with exactly **one** published
+  release: PowerShell unrolls a single-element array on return, so the release list is now wrapped
+  with `@()` at both call sites.
+- `--version <x.y.z>` no longer needs the GitHub API: if the lookup fails (proxy, rate limit), the
+  updater falls back to the public `releases/download/<tag>/<asset>` URLs and still verifies the
+  SHA-256.
+- Lookup failures now report the underlying exception instead of a generic network hint.
+
 ### Review page (`web/`)
 - Inspector shows **where the size came from** as a badge, and the footer shows `tags 118/131`.
 - `preview.tags` notes are surfaced in the notes tab; sample data now demonstrates tag, layer and
@@ -73,6 +82,15 @@ Rebuilt the project around a read → review → build → measure pipeline, wit
 - Revit year detection from the registry, then from `%ProgramFiles%\Autodesk`.
 - `Build-FlowTrace.ps1` builds and packages per Revit year; `Verify-Package.ps1` checks a zip before it
   is published or installed.
+
+### Updater (`update.cmd`)
+- Fixed the "property 'Count' cannot be found" failure on a repo with exactly **one** published
+  release: PowerShell unrolls a single-element array on return, so the release list is now wrapped
+  with `@()` at both call sites.
+- `--version <x.y.z>` no longer needs the GitHub API: if the lookup fails (proxy, rate limit), the
+  updater falls back to the public `releases/download/<tag>/<asset>` URLs and still verifies the
+  SHA-256.
+- Lookup failures now report the underlying exception instead of a generic network hint.
 
 ### Review page (`web/`)
 - Drag-and-drop the add-in's `preview.json`; synthetic sample plan for exploring the UI.

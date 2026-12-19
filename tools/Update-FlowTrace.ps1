@@ -260,7 +260,7 @@ function Get-Release {
         try {
             return Invoke-RestMethod -Uri $uri -Headers $headers -Method Get
         } catch {
-            $releases = Get-Releases -Config $Config -AllowPrerelease:$AllowPrerelease
+            $releases = @(Get-Releases -Config $Config -AllowPrerelease:$AllowPrerelease)
             foreach ($release in $releases) {
                 if ($release.tag_name.TrimStart('v') -eq $Wanted) { return $release }
             }
@@ -268,9 +268,44 @@ function Get-Release {
         }
     }
 
-    $all = Get-Releases -Config $Config -AllowPrerelease:$AllowPrerelease
+    # Wrap in @(): with a single published release, PowerShell unrolls the array on return and
+    # $all would be a PSCustomObject, whose .Count does not exist (that is the "property 'Count'
+    # cannot be found" failure).
+    $all = @(Get-Releases -Config $Config -AllowPrerelease:$AllowPrerelease)
     if ($all.Count -eq 0) { return $null }
     return $all[0]
+}
+
+# Builds the release description from the public download URLs, so an update still works when the
+# GitHub API is blocked, rate limited or behind a proxy. Only possible when the version is known.
+function Get-ReleaseFromTagUrl {
+    param($Config, [string]$Version)
+
+    $clean = ([string]$Version).TrimStart('v')
+    if ([string]::IsNullOrWhiteSpace($clean)) { return $null }
+
+    $tag = "v$clean"
+    $base = "https://github.com/$($Config.repository)/releases/download/$tag"
+    $assets = @()
+    foreach ($year in @($Config.supportedRevit)) {
+        $name = ([string]$Config.assetPattern).Replace('{revit}', [string]$year).Replace('{version}', $clean)
+        $assets += [pscustomobject]@{
+            name                 = $name
+            browser_download_url = "$base/$name"
+            size                 = 0
+        }
+        $assets += [pscustomobject]@{
+            name                 = "$name$($Config.hashAssetSuffix)"
+            browser_download_url = "$base/$name$($Config.hashAssetSuffix)"
+            size                 = 0
+        }
+    }
+
+    return [pscustomobject]@{
+        tag_name = $tag
+        name     = "FlowTrace $tag"
+        assets   = $assets
+    }
 }
 
 function Get-ReleaseVersion($Release) {
@@ -780,10 +815,28 @@ try {
     }
 
     Write-Step 'Looking up releases on GitHub...'
-    $release = Get-Release -Config $config -Wanted $Version -AllowPrerelease:$Prerelease
+    $release = $null
+    $lookupError = $null
+    try {
+        $release = Get-Release -Config $config -Wanted $Version -AllowPrerelease:$Prerelease
+    } catch {
+        $lookupError = $_
+    }
+
+    if ($null -eq $release -and $null -ne $lookupError -and $Version -and $Version -ne 'latest') {
+        Write-Warn "The GitHub API could not be read: $($lookupError.Exception.Message)"
+        Write-Note "Trying the public download URLs for $Version instead."
+        $release = Get-ReleaseFromTagUrl -Config $config -Version $Version
+    }
+
     if ($null -eq $release) {
-        Write-Fail "No release found for '$Version' in $($config.repository)."
-        Write-Note 'Publish a release first (see .github/workflows/release.yml), or use --source.'
+        if ($null -ne $lookupError) {
+            Write-Fail "Could not look up releases: $($lookupError.Exception.Message)"
+            Write-Note 'Try --version <x.y.z> (skips the API), --local-zip <file> (offline), or --source.'
+        } else {
+            Write-Fail "No release found for '$Version' in $($config.repository)."
+            Write-Note 'Publish a release first (see .github/workflows/release.yml), or use --source.'
+        }
         Exit-With 1
     }
     Write-Note "Latest release: $(Get-ReleaseVersion $release)"
