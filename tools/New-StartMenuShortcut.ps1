@@ -7,6 +7,8 @@
     Windows Search indexes the Start menu folders properly, which is why a shortcut in
     %APPDATA%\Microsoft\Windows\Start Menu\Programs is findable by name while a random folder on
     the desktop is not. Run it through Update-FlowTrace.cmd --shortcut.
+    The shortcut passes --source, so it tracks origin/main (git pull + dotnet build)
+    instead of the latest release; git and the .NET SDK must be on PATH.
 
 .PARAMETER Name
     What the entry is called. Default "Update FlowTrace".
@@ -47,9 +49,10 @@ foreach ($path in $targets) {
 
     $shortcut = $shell.CreateShortcut($path)
     $shortcut.TargetPath = $target
+    $shortcut.Arguments = '--source'
     $shortcut.WorkingDirectory = $repoRoot
     $shortcut.IconLocation = "$icon,0"
-    $shortcut.Description = 'FlowTrace updater - checks GitHub and updates when you press Y'
+    $shortcut.Description = 'FlowTrace updater - pulls origin/main, builds and updates when you press Y'
     $shortcut.Save()
 
     Write-Host "  + $path" -ForegroundColor Green
@@ -57,4 +60,5 @@ foreach ($path in $targets) {
 
 Write-Host ''
 Write-Host '  Type "flowtrace" (or "update flowtrace") in the Start menu to launch it.' -ForegroundColor Gray
+Write-Host '  The shortcut runs Update-FlowTrace.cmd --source: pull origin/main, build, deploy.' -ForegroundColor Gray
 Write-Host ''

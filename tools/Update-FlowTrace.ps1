@@ -122,7 +122,8 @@ function Show-Usage {
     Write-Host '  update.cmd                       install or update to the latest release'
     Write-Host '  update.cmd --check               report only (exit 2 when an update exists)'
     Write-Host '  update.cmd --install             same as no arguments'
-    Write-Host '  update.cmd --source              rebuild this checkout with dotnet and deploy'
+    Write-Host '  update.cmd --source              update to origin/main, rebuild with dotnet, deploy'
+    Write-Host '  Update-FlowTrace.cmd --source     double-click edition that tracks origin/main (asks Y)'
     Write-Host '  update.cmd --rollback            restore the previously installed version'
     Write-Host '  update.cmd --uninstall           remove the Revit manifests'
     Write-Host '  update.cmd --uninstall --force   also delete every downloaded version'
@@ -133,7 +134,7 @@ function Show-Usage {
     Write-Host '    --prerelease          allow pre-release builds'
     Write-Host '    --force               reinstall even when the version matches'
     Write-Host '    --no-hash-check       skip SHA-256 verification (not recommended)'
-    Write-Host '    --no-pull             with --source: build the checkout as-is'
+    Write-Host '    --no-pull             with --source: build the checkout as-is (no fetch, no switch)'
     Write-Host '    --local-zip <path>    install from a zip you already have'
     Write-Host '    --json                machine readable output'
     Write-Host ''
@@ -629,6 +630,57 @@ function Install-FromArtifacts {
     }
 }
 
+function Invoke-SourceCheck {
+    # -Check with -Source: has origin/main moved since this checkout? Used by the double-click
+    # updater so the Y prompt only appears when main actually has new commits.
+    Write-Head 'Main check'
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw 'git was not found on PATH, so --source cannot track main.'
+    }
+    $gitDir = Join-Path $script:RepoRoot '.git'
+    if (-not (Test-Path $gitDir)) {
+        throw "$($script:RepoRoot) is not a git checkout, so --source cannot track main."
+    }
+
+    Push-Location $script:RepoRoot
+    try {
+        Write-Step 'Fetching origin...'
+        & git fetch --quiet origin 2>&1 | ForEach-Object { Write-Note $_ }
+        if ($LASTEXITCODE -ne 0) {
+            throw 'git fetch origin failed - check the network and that the remote is named origin.'
+        }
+
+        $head = (& git rev-parse --verify HEAD | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($head)) {
+            throw 'git rev-parse HEAD failed.'
+        }
+        $main = (& git rev-parse --verify origin/main | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($main)) {
+            throw 'origin/main was not found - does the remote have a main branch?'
+        }
+
+        $behindText = (& git rev-list --count "HEAD..$main" | Out-String).Trim()
+        $behind = 0
+        if ($behindText -match '^[0-9]+$') { $behind = [int]$behindText }
+
+        $shortHead = $head.Substring(0, [Math]::Min(7, $head.Length))
+        $shortMain = $main.Substring(0, [Math]::Min(7, $main.Length))
+        $script:Result.fromVersion = $shortHead
+        $script:Result.toVersion = $shortMain
+
+        Write-Note "Checkout:    $shortHead"
+        Write-Note "origin/main: $shortMain"
+        if ($behind -gt 0) {
+            Write-Ok "origin/main is $behind commit(s) ahead - an update is available."
+            return $true
+        }
+        Write-Ok 'Your checkout already has the latest main.'
+        return $false
+    } finally {
+        Pop-Location
+    }
+}
+
 function Invoke-SourceBuild {
     param($Config, [int[]]$Years)
 
@@ -641,12 +693,33 @@ function Invoke-SourceBuild {
     if (-not $NoPull -and (Get-Command git -ErrorAction SilentlyContinue)) {
         $gitDir = Join-Path $script:RepoRoot '.git'
         if (Test-Path $gitDir) {
-            Write-Step 'Pulling the latest source (use --no-pull to skip).'
+            Write-Step 'Updating to origin/main (use --no-pull to build the checkout as-is).'
             Push-Location $script:RepoRoot
             try {
-                & git pull --ff-only 2>&1 | ForEach-Object { Write-Note $_ }
+                & git fetch --quiet origin 2>&1 | ForEach-Object { Write-Note $_ }
                 if ($LASTEXITCODE -ne 0) {
-                    Write-Warn 'git pull failed; building the checkout as it is.'
+                    Write-Warn 'git fetch failed; building the checkout as it is.'
+                } else {
+                    $branch = (& git rev-parse --abbrev-ref HEAD | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branch)) {
+                        Write-Warn 'Could not read the current branch; building the checkout as it is.'
+                    } else {
+                        if ($branch -ne 'main') {
+                            Write-Note "On branch '$branch' - switching to main."
+                            & git checkout main 2>&1 | ForEach-Object { Write-Note $_ }
+                            if ($LASTEXITCODE -ne 0) {
+                                Write-Warn "git checkout main failed (local changes?); building '$branch' as it is."
+                            } else {
+                                $branch = 'main'
+                            }
+                        }
+                        if ($branch -eq 'main') {
+                            & git pull --ff-only origin main 2>&1 | ForEach-Object { Write-Note $_ }
+                            if ($LASTEXITCODE -ne 0) {
+                                Write-Warn 'git pull failed; building the checkout as it is.'
+                            }
+                        }
+                    }
                 }
             } finally {
                 Pop-Location
@@ -817,6 +890,12 @@ try {
         $script:Result.action = 'rollback'
         Invoke-Rollback -Config $config -Years $years
         if ($script:Result.changed.Count -eq 0) { Exit-With 3 }
+        Exit-With 0
+    }
+
+    if ($Check -and $Source) {
+        $script:Result.action = 'check'
+        if (Invoke-SourceCheck) { Exit-With 2 }
         Exit-With 0
     }
 

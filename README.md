@@ -101,14 +101,15 @@ honestly.
 
 Double-click **`Update-FlowTrace.cmd`** if you would rather not type: it checks, tells you what it
 found, and updates when you press **Y**. Run `Update-FlowTrace.cmd --shortcut` once to put
-**Update FlowTrace** in the Start menu, where typing `flowtrace` will find it. Everything below is the
-same updater without the prompt.
+**Update FlowTrace** in the Start menu, where typing `flowtrace` will find it - the shortcut runs
+with `--source`, so it always updates from `main` (git + .NET SDK required). Everything below is the
+same updater without the prompt; plain `update.cmd` still installs the latest release.
 
 | Command | What it does |
 | --- | --- |
 | `update.cmd` | install / update to the latest release for every installed Revit year |
 | `update.cmd --check` | report only — exit code `2` when an update exists (script friendly) |
-| `update.cmd --source` | `git pull` + build from this checkout + deploy (dev loop) |
+| `update.cmd --source` | update to `origin/main` + build from this checkout + deploy (dev loop) |
 | `update.cmd --source --no-pull` | build what is on disk right now |
 | `update.cmd --rollback` | switch the manifest back to the previously installed version |
 | `update.cmd --uninstall` | remove manifests (`--force` also deletes downloaded versions) |

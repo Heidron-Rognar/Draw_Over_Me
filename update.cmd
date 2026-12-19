@@ -4,7 +4,7 @@ rem  FlowTrace updater for Windows cmd.
 rem
 rem  update.cmd                     install or update to the latest release
 rem  update.cmd --check             report only (exit 2 when an update exists)
-rem  update.cmd --source            rebuild this checkout and deploy
+rem  update.cmd --source            update to origin/main, rebuild and deploy
 rem  update.cmd --rollback          back to the previously installed version
 rem  update.cmd --uninstall         remove the Revit manifests
 rem  update.cmd --revit 2024,2025   limit to specific Revit years
