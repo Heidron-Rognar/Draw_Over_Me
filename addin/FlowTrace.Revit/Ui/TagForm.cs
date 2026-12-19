@@ -43,8 +43,8 @@ namespace FlowTrace.Ui
 
             Text = "FlowTrace - size tags";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(760, 620);
-            MinimumSize = new Size(660, 560);
+            ClientSize = new Size(780, 660);
+            MinimumSize = new Size(680, 600);
             Font = new Font("Segoe UI", 9F);
             MinimizeBox = false;
             MaximizeBox = false;
@@ -124,7 +124,7 @@ namespace FlowTrace.Ui
             };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 244F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 272F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
