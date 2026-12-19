@@ -14,7 +14,12 @@ using FlowTrace.Ui;
 namespace FlowTrace.Commands
 {
     /// <summary>Step 2: decide which CAD layer becomes supply duct, return duct, CHW supply, CHW return...</summary>
-    [Transaction(TransactionMode.ReadOnly)]
+    // Manual, not ReadOnly: "Preview now" chains into BuildCommand.RunBuild, and Revit throws
+    // "Cannot modify the document for either a read-only external command is being executed, or
+    // changes to the document are temporarily disabled" when RouteBuilder starts its transaction
+    // group inside a ReadOnly command. Manual opens no transaction by itself - RouteBuilder still
+    // owns every write.
+    [Transaction(TransactionMode.Manual)]
     public sealed class MappingCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
@@ -80,7 +85,11 @@ namespace FlowTrace.Commands
     }
 
     /// <summary>Step 3: trace the CAD, apply policies, write preview.json + open the review page.</summary>
-    [Transaction(TransactionMode.ReadOnly)]
+    // Manual, not ReadOnly: the "Build from this preview" link calls BuildCommand.RunBuild, and
+    // Revit refuses RouteBuilder's transaction group inside a ReadOnly command - every build
+    // launched from this dialog rolled back with "Cannot modify the document ... read-only
+    // external command ...". Manual opens no transaction by itself.
+    [Transaction(TransactionMode.Manual)]
     public sealed class PreviewCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)

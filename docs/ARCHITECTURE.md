@@ -16,8 +16,13 @@ LabelSource ──► LabelReader ──► TagMatcher ────────�
                                    Pipe.Create)     element)        system / size)
 ```
 
-Everything before `RouteBuilder` is **read-only**. `RouteBuilder` is the only component that opens a
-transaction, and it is the only one wrapped in a `[Transaction(TransactionMode.Manual)]` command.
+Everything before `RouteBuilder` is **read-only**: no component opens a transaction except
+`RouteBuilder` itself. The commands that can chain into a build (`Scan`, `Mapping`, `Preview`,
+`Size tags`) are declared `[Transaction(TransactionMode.Manual)]` so the build's transaction group
+is allowed — `Manual` opens nothing by itself, it only permits the explicit transactions
+`RouteBuilder` starts; declaring them `ReadOnly` made Revit refuse `TransactionGroup.Start()` with
+"Cannot modify the document for either a read-only external command is being executed...". Commands
+that never write (`Take-off`, `Config`, `Update`, `Help`) stay `ReadOnly`.
 
 ## 2. CAD access (`Core/Cad/CadScanner.cs`)
 

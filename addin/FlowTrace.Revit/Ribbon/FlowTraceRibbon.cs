@@ -39,7 +39,7 @@ namespace FlowTrace.Ribbon
                     "Reads duct and pipe size tags straight from the linked DWG (no DXF export needed; DXF and CSV also work) and joins them to the traced runs by position. A tag beats a layer rule; an unreadable tag stays flagged."),
                 MakeButton("FlowTracePreview", "Preview", assemblyPath, "FlowTrace.Commands.PreviewCommand",
                     "Trace the CAD and review",
-                    "Extracts centre lines (single-line or paired-edge drawings), snaps, merges and writes preview.json for the review page. Still read-only."));
+                    "Extracts centre lines (single-line or paired-edge drawings), snaps, merges and writes preview.json for the review page. Nothing is written to the model until you approve a build."));
 
             AddPanel(application, OutputPanel,
                 MakeButton("FlowTraceBuild", "Build", assemblyPath, "FlowTrace.Commands.BuildCommand",
