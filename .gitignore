@@ -1,0 +1,23 @@
+# .NET build output
+addin/artifacts/
+addin/**/bin/
+addin/**/obj/
+dist/
+*.user
+*.suo
+.vs/
+
+# Node / web
+node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+
+# FlowTrace artifacts written next to a test .rvt
+FlowTrace/
+*.rvt
+*.rfa
+
+# OS noise
+Thumbs.db
+.DS_Store

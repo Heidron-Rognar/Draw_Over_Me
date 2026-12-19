@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "FlowTrace",
+  "repository": "Heidron-Rognar/Draw_Over_Me",
+  "assetPattern": "FlowTrace-Revit{revit}-{version}.zip",
+  "supportedRevit": [2022, 2023, 2024, 2025, 2026],
+  "defaultRevit": [2024],
+  "manifestName": "FlowTrace.addin",
+  "assemblyName": "FlowTrace.Revit.dll",
+  "addinId": "0f4e5c1a-5b7d-4b0e-9a67-2c9f0d3a71b5",
+  "fullClassName": "FlowTrace.App",
+  "installRoot": "%LOCALAPPDATA%\\FlowTrace\\addins",
+  "revitAddinsRoot": "%APPDATA%\\Autodesk\\Revit\\Addins",
+  "statePath": "%LOCALAPPDATA%\\FlowTrace\\state.json",
+  "hashAssetSuffix": ".sha256"
+}

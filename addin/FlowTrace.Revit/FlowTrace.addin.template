@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Template used by tools/Update-FlowTrace.ps1 (-source installs) and the release packaging.
+  {{ASSEMBLY}}  -> full path to FlowTrace.Revit.dll
+  {{VERSION}}   -> installed version
+  {{REVIT}}     -> Revit year this manifest is for
+-->
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>FlowTrace {{VERSION}}</Name>
+    <Assembly>{{ASSEMBLY}}</Assembly>
+    <AddInId>0f4e5c1a-5b7d-4b0e-9a67-2c9f0d3a71b5</AddInId>
+    <FullClassName>FlowTrace.App</FullClassName>
+    <VendorId>FLWTRC</VendorId>
+    <VendorDescription>FlowTrace - trace imported HVAC CAD into native ducts and chilled water pipes</VendorDescription>
+  </AddIn>
+</RevitAddIns>

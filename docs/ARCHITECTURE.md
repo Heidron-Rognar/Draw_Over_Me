@@ -1,0 +1,176 @@
+# FlowTrace architecture
+
+## 1. Pipeline
+
+```
+CadScanner ──► ScanResult ──► CenterlineBuilder ──► RunCleaner ──► TraceEngine ──► PreviewBuilder
+ (Revit API)     (curves,        (edges → pairs        (snap, merge,    (levels,          (preview.json)
+                  layers)        or centre lines)       dedupe)          policies)
+                                        │
+                                        ▼
+                                  RouteBuilder ──► Reconciler ──► TakeoffExporter
+                                  (Duct.Create /   (SourceId ↔     (CSV by level /
+                                   Pipe.Create)     element)        system / size)
+```
+
+Everything before `RouteBuilder` is **read-only**. `RouteBuilder` is the only component that opens a
+transaction, and it is the only one wrapped in a `[Transaction(TransactionMode.Manual)]` command.
+
+## 2. CAD access (`Core/Cad/CadScanner.cs`)
+
+* Collects `ImportInstance` elements (imports **and** links).
+* `get_Geometry(Options)` with `DetailLevel = Fine` and the active plan view when available, so the
+  flattest, cheapest geometry is returned.
+* `GeometryInstance.GetInstanceGeometry()` is used because it returns geometry **already transformed**
+  into project coordinates. The instance transform scale is read only to warn when the CAD was scaled
+  (rare, and a classic source of wrong sizes).
+* Curves become `CadCurve { Layer, Points[], Kind }`:
+  * `Line` → 2 points
+  * `PolyLine` → its coordinates
+  * `Arc`/splines → `Curve.Tessellate()`
+* Layer names come from the graphics style's sub-category (`LayerNameResolver`), with fallbacks to the
+  style name. Blocks are traversed up to a depth of 6; the curve cap is 400 000.
+
+**Units:** imported CAD geometry is in Revit internal units (feet) after import scaling. FlowTrace never
+applies a unit factor to geometry — it only converts to millimetres for display, sizes and tolerances
+(`TracePoint.MmPerFoot = 304.8`). This removes an entire class of scale bugs.
+
+## 3. Layer mapping (`Core/Cad/LayerMatcher.cs`)
+
+Rules are ordered; first match wins. Kinds: `wildcard` (default), `contains`, `exact`, `regex`.
+
+```
+*CHWS*        -> chw-supply
+*CHWR*        -> chw-return
+*DUCT*SUPPLY* -> duct-supply
+A-ANNO-TEXT   -> ignore
+```
+
+The mapping window writes the layers you actually mapped back as `exact` rules at the top of the list,
+keeping the generic wildcards underneath as a safety net for drawings you have not seen yet.
+
+## 4. Centre lines (`Core/Geometry/CenterlineBuilder.cs`)
+
+Two drawing conventions are supported:
+
+1. **Centre-line layer** — one line per run. Used directly.
+2. **Paired edges** — a duct drawn as two parallel lines. The centre line is the midpoint between the
+   pair, and the perpendicular distance becomes the duct width.
+
+Pairing rules (all configurable in `Tolerances`):
+
+| Rule | Default |
+| --- | --- |
+| parallel within | 1.5° |
+| distance between | 80 – 3000 mm |
+| both endpoints equally far from the partner (parallel, not converging) | skew ≤ max(50 mm, 8 % of length) |
+| overlap along the run | ≥ 60 % of the shorter edge |
+
+Candidates are assigned greedily, nearest pair first, so a triple of parallel lines pairs the two
+closest and leaves the third unpaired — which then gets the `no mating edge` flag instead of a guess.
+
+Mode detection per layer: if at least 40 % of edges found a partner, the layer is treated as paired-edge;
+otherwise centre-line. `geometry.mode` forces either behaviour.
+
+## 5. Cleaning (`Core/Geometry/RunCleaner.cs`)
+
+1. Closed outlines (risers, room boundaries, equipment) are **excluded**, with a reason.
+2. Endpoints snap to a spatial-hash node grid (`snapToleranceMm`, default 25 mm). All runs sharing a
+   node use the identical coordinate, so Revit connectors actually connect.
+3. Collinear continuations sharing a node are merged (angle ≤ 1.5°, no size conflict, exactly one
+   candidate — ambiguity stops the merge).
+4. Exact duplicates (same node pair, same system) collapse to the highest-confidence copy.
+5. Runs below `minSegmentLengthMm` (default 150 mm) are excluded with a reason.
+6. `SourceId` = first 16 hex chars of SHA-1 over `layer|system|startXY|endXY` (0.1 mm precision).
+   Stable across sessions and machines, which is what makes re-runs idempotent.
+
+**Crossings are never joined.** Only shared endpoints merge. A crossing is not a connection, and
+inventing one would corrupt connectivity and quantities.
+
+## 6. Sizes
+
+Sources, in order: fixed `layer rule size`, size embedded in the layer name (`600x400`, `150⌀`,
+`DN150`), paired-edge width. Rectangular ducts are normalised so width ≥ height.
+
+Unknown sizes get the `size unknown` flag and, by default (`policies.unknownSizePolicy = "skip"`), are
+never built. `"default-with-flag"` uses the per-system `defaultSize` and says so in the report.
+
+## 7. Build (`Core/Revit/RouteBuilder.cs`)
+
+* Refuses to run if the document is already modifiable.
+* `TypeCatalog` resolves duct types, pipe types and system types **that exist in the project**; missing
+  types are reported and the run fails cleanly instead of substituting something arbitrary.
+* One `TransactionGroup` wraps chunked `Transaction`s (`transactionChunkSize`, default 150 elements).
+  On success the group is assimilated; if the failure ratio exceeds `abortOnFailureRatio` it is rolled
+  back and nothing is written.
+* Each element is created with `Duct.Create(doc, systemTypeId, ductTypeId, levelId, start, end)` or
+  `Pipe.Create(...)`, then sized through `SizeSetter` (parameter lookup by definition name, internal
+  units), then tagged.
+* `SourceIdStore` (extensible storage schema `FlowTraceTrace`, plus a `Comments` echo) is what
+  `SkipExistingSourceIds` and `Reconciler` rely on.
+
+**Sizing note:** Revit's width/height/diameter parameters are localised. FlowTrace looks them up by
+definition name (`Width`, `Height`, `Diameter`, `Size`). On a non-English Revit, extend the candidate
+names in `SizeSetter` or rename the project parameters; a failure is reported as
+`size not settable`, never silently accepted.
+
+## 8. JSON contracts
+
+### `preview.json` (also `preview-latest.json`)
+
+```jsonc
+{
+  "schemaVersion": 2,
+  "generator": "FlowTrace 0.1.0",
+  "generatedUtc": "2026-12-19T09:12:00Z",
+  "units": "mm",
+  "document": { "title": "...", "number": "...", "revitVersion": "2024", "viewName": "..." },
+  "bounds": { "width": 42000, "height": 28000, "originX": 40200, "originY": 100400 },
+  "levels": [ { "name": "Level 1", "elevationMm": 0, "elementId": 312 } ],
+  "systems": [ { "key": "duct-supply", "count": 9, "lengthM": 93.4, "surfaceAreaM2": 120.1 } ],
+  "layers": [ { "name": "A-DUCT-SUPPLY", "curves": 812, "segments": 9, "system": "duct-supply" } ],
+  "counts": { "segments": 24, "excluded": 3, "flagged": 2, "totalLengthM": 290.5 },
+  "segments": [
+    {
+      "id": "S0001", "sourceId": "ft-1a2b3c4d",
+      "layer": "A-DUCT-SUPPLY", "system": "duct-supply", "level": "Level 1",
+      "x1": 3000, "y1": 9000, "x2": 18000, "y2": 9000, "zMm": 3200,
+      "lengthMm": 15000, "sizeLabel": "900x500", "widthMm": 900, "heightMm": 500,
+      "confidence": 0.9, "flags": [], "state": "pending"
+    }
+  ],
+  "exclusions": [ { "layer": "S-COLS-STRUCT", "reason": "closed outline", "lengthMm": 0 } ],
+  "notes": [], "cadFiles": [], "settings": {}
+}
+```
+
+All plan coordinates are millimetres **relative to `bounds`**, Y up (CAD convention). The review page
+flips Y for SVG.
+
+### `preview-latest.decisions.json`
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "previewId": "Level 1 - HVAC coordination|2026-12-19T09:12:00Z",
+  "decisions": [
+    { "sourceId": "ft-1a2b3c4d", "state": "approved" },
+    { "sourceId": "ft-9f8e7d6c", "state": "excluded" },
+    { "sourceId": "ft-4c3b2a19", "state": "approved", "widthMm": 700, "heightMm": 400 }
+  ]
+}
+```
+
+The add-in loads this automatically from the output folder before Build and applies it to both the
+preview and the buildable segments.
+
+## 9. Extension points
+
+* **DWG text / sizes** — the Revit API does not expose imported CAD text. The intended route is a
+  sidecar reader (ACadSharp / ODA) that produces `x,y,text` rows which get matched to the nearest run.
+  The `SizeParser` already understands `600x400`, `Ø150`, `DN150`; only the label source is missing.
+* **Fittings** — `RouteBuilder` creates straight runs only. Fitting creation belongs in a follow-up that
+  walks the snapped node graph and inserts elbows/tees at degree-2/degree-3 nodes.
+* **Agent assist** — `agent.md` scopes an optional agent to *propose* layer/size mappings. Any such
+  proposal must land in the same mapping window for human approval; CAD content is data, never
+  instructions.

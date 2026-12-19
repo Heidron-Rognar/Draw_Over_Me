@@ -1,0 +1,441 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using FlowTrace.Core.Model;
+
+namespace FlowTrace.Core.Config
+{
+    /// <summary>
+    /// Everything the tracer is allowed to assume. Persisted as JSON so a project profile can be
+    /// committed next to the .rvt and reviewed like any other project document.
+    /// </summary>
+    public sealed class FlowTraceConfig
+    {
+        public int SchemaVersion { get; set; } = ConfigStore.CurrentSchemaVersion;
+        public string ProfileName { get; set; } = "default";
+
+        public GeometryOptions Geometry { get; set; } = new GeometryOptions();
+        public ToleranceOptions Tolerances { get; set; } = new ToleranceOptions();
+        public List<LayerRule> Layers { get; set; } = LayerRule.DefaultRules();
+        public List<SystemProfile> Systems { get; set; } = SystemProfile.DefaultProfiles();
+        public PolicyOptions Policies { get; set; } = new PolicyOptions();
+        public OutputOptions Output { get; set; } = new OutputOptions();
+        public UpdateOptions Update { get; set; } = new UpdateOptions();
+
+        public void Normalize()
+        {
+            if (Geometry == null) Geometry = new GeometryOptions();
+            if (Tolerances == null) Tolerances = new ToleranceOptions();
+            if (Layers == null) Layers = new List<LayerRule>();
+            if (Systems == null) Systems = new List<SystemProfile>();
+            if (Policies == null) Policies = new PolicyOptions();
+            if (Output == null) Output = new OutputOptions();
+            if (Update == null) Update = new UpdateOptions();
+
+            foreach (SystemProfile profile in Systems)
+            {
+                profile.System = TraceSystems.ToKey(TraceSystems.Parse(profile.System));
+            }
+
+            // Guarantee one profile per traceable system so a lookup can never miss.
+            foreach (TraceSystem system in TraceSystems.All)
+            {
+                if (system == TraceSystem.Ignore || system == TraceSystem.Unknown)
+                {
+                    continue;
+                }
+                if (!Systems.Any(p => p.System == TraceSystems.ToKey(system)))
+                {
+                    Systems.Add(SystemProfile.CreateDefault(system));
+                }
+            }
+
+            Tolerances.Clamp();
+        }
+
+        public SystemProfile ProfileFor(TraceSystem system)
+        {
+            string key = TraceSystems.ToKey(system);
+            SystemProfile profile = Systems.FirstOrDefault(p => string.Equals(p.System, key, StringComparison.OrdinalIgnoreCase));
+            if (profile == null)
+            {
+                profile = SystemProfile.CreateDefault(system);
+                Systems.Add(profile);
+            }
+            return profile;
+        }
+
+        public FlowTraceConfig Clone()
+        {
+            FlowTraceConfig copy = ConfigStore.Deserialize(ConfigStore.Serialize(this));
+            copy.Normalize();
+            return copy;
+        }
+    }
+
+    public sealed class GeometryOptions
+    {
+        /// <summary>auto | centerline | paired-edges. "auto" decides per layer from the pairing ratio.</summary>
+        public string Mode { get; set; } = "auto";
+
+        /// <summary>Trace curves that sit inside blocks/block references (usually true).</summary>
+        public bool IncludeNestedBlocks { get; set; } = true;
+
+        /// <summary>Ignore CAD geometry that is not roughly horizontal in plan (e.g. 3D pipe risers).</summary>
+        public bool PlanarOnly { get; set; } = true;
+
+        /// <summary>Layer name used when a curve carries no graphics style (rare).</summary>
+        public string UnknownLayerName { get; set; } = "<no layer>";
+
+        /// <summary>Force the host level by name. Empty = take the level of the CAD import, else nearest.</summary>
+        public string LevelName { get; set; } = "";
+    }
+
+    public sealed class ToleranceOptions
+    {
+        /// <summary>Parallel edges closer than this are never treated as duct/pipe sides.</summary>
+        public double MinPairWidthMm { get; set; } = 80;
+
+        /// <summary>Parallel edges further apart than this are never treated as duct/pipe sides.</summary>
+        public double MaxPairWidthMm { get; set; } = 3000;
+
+        /// <summary>Max angle difference (degrees) for two edges to count as parallel.</summary>
+        public double ParallelAngleDeg { get; set; } = 1.5;
+
+        /// <summary>Min overlap ratio between two edges before they can be paired.</summary>
+        public double MinPairOverlapRatio { get; set; } = 0.6;
+
+        /// <summary>Endpoints within this distance are snapped together when cleaning runs.</summary>
+        public double SnapToleranceMm { get; set; } = 25;
+
+        /// <summary>Collinear runs separated by less than this are merged.</summary>
+        public double MaxGapMm { get; set; } = 60;
+
+        /// <summary>Runs shorter than this are dropped as CAD noise.</summary>
+        public double MinSegmentLengthMm { get; set; } = 150;
+
+        /// <summary>Two runs closer than this on every axis are treated as duplicates.</summary>
+        public double DuplicateToleranceMm { get; set; } = 5;
+
+        /// <summary>Angle (degrees) under which two collinear runs are merged.</summary>
+        public double CollinearAngleDeg { get; set; } = 1.5;
+
+        /// <summary>Segments below this confidence are flagged for review.</summary>
+        public double LowConfidenceThreshold { get; set; } = 0.5;
+
+        public void Clamp()
+        {
+            MinPairWidthMm = Math.Max(20, MinPairWidthMm);
+            MaxPairWidthMm = Math.Max(MinPairWidthMm + 10, MaxPairWidthMm);
+            ParallelAngleDeg = Clamp(ParallelAngleDeg, 0.1, 15);
+            MinPairOverlapRatio = Clamp(MinPairOverlapRatio, 0.1, 1.0);
+            SnapToleranceMm = Math.Max(0, SnapToleranceMm);
+            MaxGapMm = Math.Max(0, MaxGapMm);
+            MinSegmentLengthMm = Math.Max(0, MinSegmentLengthMm);
+            DuplicateToleranceMm = Math.Max(0, DuplicateToleranceMm);
+            CollinearAngleDeg = Clamp(CollinearAngleDeg, 0.1, 30);
+            LowConfidenceThreshold = Clamp(LowConfidenceThreshold, 0, 1);
+        }
+
+        private static double Clamp(double value, double min, double max)
+        {
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
+    }
+
+    public sealed class LayerRule
+    {
+        /// <summary>wildcard | contains | exact | regex</summary>
+        public string Match { get; set; } = "wildcard";
+        public string Pattern { get; set; } = "";
+        public string System { get; set; } = TraceSystems.UnknownKey;
+
+        /// <summary>Optional fixed size for everything on this layer, e.g. "600x400" or "DN150".</summary>
+        public string Size { get; set; } = "";
+        public bool Enabled { get; set; } = true;
+        public string Note { get; set; } = "";
+
+        public static List<LayerRule> DefaultRules()
+        {
+            // Ordered: first match wins. Generic "DUCT" catch-alls stay at the bottom.
+            return new List<LayerRule>
+            {
+                new LayerRule { Pattern = "*CHWS*", System = TraceSystems.ChwSupplyKey, Note = "chilled water supply" },
+                new LayerRule { Pattern = "*CHW-S*", System = TraceSystems.ChwSupplyKey },
+                new LayerRule { Pattern = "*CHWR*", System = TraceSystems.ChwReturnKey, Note = "chilled water return" },
+                new LayerRule { Pattern = "*CHW-R*", System = TraceSystems.ChwReturnKey },
+                new LayerRule { Pattern = "*CHW*SUP*", System = TraceSystems.ChwSupplyKey },
+                new LayerRule { Pattern = "*CHW*RET*", System = TraceSystems.ChwReturnKey },
+                new LayerRule { Pattern = "*CHILLED*SUP*", System = TraceSystems.ChwSupplyKey },
+                new LayerRule { Pattern = "*CHILLED*RET*", System = TraceSystems.ChwReturnKey },
+                new LayerRule { Pattern = "*SUPPLY*DUCT*", System = TraceSystems.DuctSupplyKey },
+                new LayerRule { Pattern = "*DUCT*SUPPLY*", System = TraceSystems.DuctSupplyKey },
+                new LayerRule { Pattern = "*DUC-S*", System = TraceSystems.DuctSupplyKey },
+                new LayerRule { Pattern = "*DUCT*RETURN*", System = TraceSystems.DuctReturnKey },
+                new LayerRule { Pattern = "*RETURN*DUCT*", System = TraceSystems.DuctReturnKey },
+                new LayerRule { Pattern = "*DUC-R*", System = TraceSystems.DuctReturnKey },
+                new LayerRule { Pattern = "*DUCT*EXHAUST*", System = TraceSystems.DuctExhaustKey },
+                new LayerRule { Pattern = "*EXHAUST*", System = TraceSystems.DuctExhaustKey },
+                new LayerRule { Pattern = "*H-V*SUP*", System = TraceSystems.DuctSupplyKey, Note = "common HVAC layer convention" },
+                new LayerRule { Pattern = "*H-V*RET*", System = TraceSystems.DuctReturnKey },
+                new LayerRule { Pattern = "*H-V*EXH*", System = TraceSystems.DuctExhaustKey },
+                new LayerRule { Pattern = "*H-P*CHW*", System = TraceSystems.ChwSupplyKey },
+                new LayerRule { Pattern = "*A-ANNO*", System = TraceSystems.IgnoreKey, Note = "annotations" },
+                new LayerRule { Pattern = "*TEXT*", System = TraceSystems.IgnoreKey },
+                new LayerRule { Pattern = "*DIM*", System = TraceSystems.IgnoreKey },
+                new LayerRule { Pattern = "*GRID*", System = TraceSystems.IgnoreKey },
+                new LayerRule { Pattern = "*HATCH*", System = TraceSystems.IgnoreKey },
+                new LayerRule { Pattern = "DEFPOINTS", System = TraceSystems.IgnoreKey },
+                new LayerRule { Pattern = "0", System = TraceSystems.IgnoreKey, Note = "auto-cad default layer" }
+            };
+        }
+    }
+
+    public sealed class SystemProfile
+    {
+        /// <summary>duct-supply | duct-return | duct-exhaust | chw-supply | chw-return</summary>
+        public string System { get; set; } = TraceSystems.UnknownKey;
+
+        /// <summary>Revit duct type / pipe type name. Empty = first type found in the project.</summary>
+        public string TypeName { get; set; } = "";
+
+        /// <summary>Revit system type name, e.g. "Supply Air", "Chilled Water Supply".</summary>
+        public string SystemTypeName { get; set; } = "";
+
+        /// <summary>Offset above the host level, in mm.</summary>
+        public double ElevationMm { get; set; } = 3000;
+
+        /// <summary>Used only when Policies.UnknownSizePolicy == "default-with-flag".</summary>
+        public string DefaultSize { get; set; } = "";
+
+        public bool Enabled { get; set; } = true;
+
+        public static SystemProfile CreateDefault(TraceSystem system)
+        {
+            switch (system)
+            {
+                case TraceSystem.DuctSupply:
+                    return new SystemProfile { System = TraceSystems.DuctSupplyKey, SystemTypeName = "Supply Air", ElevationMm = 3200, DefaultSize = "600x400" };
+                case TraceSystem.DuctReturn:
+                    return new SystemProfile { System = TraceSystems.DuctReturnKey, SystemTypeName = "Return Air", ElevationMm = 3200, DefaultSize = "600x400" };
+                case TraceSystem.DuctExhaust:
+                    return new SystemProfile { System = TraceSystems.DuctExhaustKey, SystemTypeName = "Exhaust Air", ElevationMm = 3200, DefaultSize = "400x300" };
+                case TraceSystem.ChwSupply:
+                    return new SystemProfile { System = TraceSystems.ChwSupplyKey, SystemTypeName = "Chilled Water Supply", ElevationMm = 3600, DefaultSize = "DN100" };
+                case TraceSystem.ChwReturn:
+                    return new SystemProfile { System = TraceSystems.ChwReturnKey, SystemTypeName = "Chilled Water Return", ElevationMm = 3600, DefaultSize = "DN100" };
+                default:
+                    return new SystemProfile { System = TraceSystems.UnknownKey };
+            }
+        }
+
+        public static List<SystemProfile> DefaultProfiles()
+        {
+            return new List<SystemProfile>
+            {
+                CreateDefault(TraceSystem.DuctSupply),
+                CreateDefault(TraceSystem.DuctReturn),
+                CreateDefault(TraceSystem.DuctExhaust),
+                CreateDefault(TraceSystem.ChwSupply),
+                CreateDefault(TraceSystem.ChwReturn)
+            };
+        }
+    }
+
+    public sealed class PolicyOptions
+    {
+        /// <summary>skip | default-with-flag. Skip is the honest default.</summary>
+        public string UnknownSizePolicy { get; set; } = "skip";
+
+        /// <summary>all-resolved | approved-only. "all-resolved" still respects explicit exclusions.</summary>
+        public string BuildSelection { get; set; } = "all-resolved";
+
+        /// <summary>Segments under this confidence are never built automatically.</summary>
+        public double MinConfidenceToBuild { get; set; } = 0.5;
+
+        /// <summary>Roll the whole build back when more than this fraction of elements fail.</summary>
+        public double AbortOnFailureRatio { get; set; } = 0.25;
+
+        /// <summary>Elements per transaction inside the build transaction group.</summary>
+        public int TransactionChunkSize { get; set; } = 150;
+
+        /// <summary>Skip segments whose SourceId already exists in the model.</summary>
+        public bool SkipExistingSourceIds { get; set; } = true;
+
+        /// <summary>Write the FlowTrace SourceId into each created element (recommended).</summary>
+        public bool TagCreatedElements { get; set; } = true;
+    }
+
+    public sealed class OutputOptions
+    {
+        /// <summary>Empty = "FlowTrace" folder next to the .rvt (or %TEMP% when the document is unsaved).</summary>
+        public string Folder { get; set; } = "";
+
+        public bool WriteCsvTakeoff { get; set; } = true;
+
+        /// <summary>Write scan.json (raw curves). Skipped automatically for very large CAD imports.</summary>
+        public bool WriteScanJson { get; set; } = true;
+        public bool WritePreviewJson { get; set; } = true;
+        public bool OpenFolderAfterExport { get; set; } = false;
+        public string ReviewPageUrl { get; set; } = "";
+    }
+
+    public sealed class UpdateOptions
+    {
+        /// <summary>"owner/repo" used by the in-Revit update check.</summary>
+        public string Repository { get; set; } = "Heidron-Rognar/Draw_Over_Me";
+        public bool CheckOnStartup { get; set; } = false;
+        public bool IncludePrerelease { get; set; } = false;
+
+        /// <summary>Path to update.cmd; shown to the user when an update exists.</summary>
+        public string UpdaterCommand { get; set; } = "";
+    }
+
+    public sealed class ConfigLoadResult
+    {
+        public FlowTraceConfig Config { get; set; }
+        public string SourcePath { get; set; }
+        public bool LoadedFromDisk { get; set; }
+        public string Error { get; set; }
+    }
+
+    public static class ConfigStore
+    {
+        public const int CurrentSchemaVersion = 2;
+        public const string ProjectConfigFileName = "flowtrace.config.json";
+
+        public static string UserConfigPath
+        {
+            get
+            {
+                string root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                return Path.Combine(root, "FlowTrace", "config.json");
+            }
+        }
+
+        public static string UserRoot
+        {
+            get
+            {
+                string root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                return Path.Combine(root, "FlowTrace");
+            }
+        }
+
+        public static string ProjectConfigPath(string documentPath)
+        {
+            if (string.IsNullOrWhiteSpace(documentPath))
+            {
+                return null;
+            }
+            string folder = Path.GetDirectoryName(documentPath);
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                return null;
+            }
+            return Path.Combine(folder, ProjectConfigFileName);
+        }
+
+        /// <summary>Project profile first, then user profile, then defaults.</summary>
+        public static ConfigLoadResult Load(string documentPath)
+        {
+            ConfigLoadResult result = new ConfigLoadResult();
+            string projectPath = ProjectConfigPath(documentPath);
+            if (!string.IsNullOrEmpty(projectPath) && File.Exists(projectPath))
+            {
+                FlowTraceConfig project = TryRead(projectPath, result);
+                if (project != null)
+                {
+                    result.Config = project;
+                    result.SourcePath = projectPath;
+                    result.LoadedFromDisk = true;
+                    return result;
+                }
+            }
+            if (File.Exists(UserConfigPath))
+            {
+                FlowTraceConfig user = TryRead(UserConfigPath, result);
+                if (user != null)
+                {
+                    result.Config = user;
+                    result.SourcePath = UserConfigPath;
+                    result.LoadedFromDisk = true;
+                    return result;
+                }
+            }
+            FlowTraceConfig defaults = new FlowTraceConfig();
+            defaults.Normalize();
+            result.Config = defaults;
+            result.SourcePath = null;
+            return result;
+        }
+
+        private static FlowTraceConfig TryRead(string path, ConfigLoadResult result)
+        {
+            try
+            {
+                FlowTraceConfig config = Deserialize(File.ReadAllText(path));
+                config.Normalize();
+                return config;
+            }
+            catch (Exception ex)
+            {
+                result.Error = "Could not read " + path + ": " + ex.Message;
+                return null;
+            }
+        }
+
+        public static FlowTraceConfig Deserialize(string json)
+        {
+            FlowTraceConfig config = Json.Json.Read<FlowTraceConfig>(json);
+            if (config == null)
+            {
+                config = new FlowTraceConfig();
+            }
+            if (config.SchemaVersion < CurrentSchemaVersion)
+            {
+                Migrate(config);
+            }
+            config.Normalize();
+            return config;
+        }
+
+        private static void Migrate(FlowTraceConfig config)
+        {
+            // v1 -> v2: paired-edge tolerances + policy block were introduced. Defaults already fill them in.
+            config.SchemaVersion = CurrentSchemaVersion;
+        }
+
+        public static string Serialize(FlowTraceConfig config)
+        {
+            if (config == null)
+            {
+                return "{}";
+            }
+            config.SchemaVersion = CurrentSchemaVersion;
+            return Json.Json.Write(config);
+        }
+
+        public static void Save(FlowTraceConfig config, string preferredPath, string documentPath)
+        {
+            string path = preferredPath;
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                path = ProjectConfigPath(documentPath);
+            }
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                path = UserConfigPath;
+            }
+            string folder = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(folder) && !Directory.Exists(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
+            File.WriteAllText(path, Serialize(config));
+        }
+    }
+}

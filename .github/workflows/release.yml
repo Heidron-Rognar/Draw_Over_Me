@@ -1,0 +1,154 @@
+name: build-release
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "addin/**"
+      - "tools/**"
+      - "web/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stamp (defaults to the VERSION file)"
+        required: false
+      revitApiVersion:
+        description: "Override the Revit API package version for every year (rarely needed)"
+        required: false
+      publish:
+        description: "Publish a release for an existing tag (only with a tag ref)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  addin:
+    name: addin Revit ${{ matrix.revit }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        revit: [2022, 2023, 2024, 2025, 2026]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ('${{ github.ref_type }}' -eq 'tag') { $version = '${{ github.ref_name }}'.TrimStart('v') }
+          if ('${{ github.event.inputs.version }}') { $version = '${{ github.event.inputs.version }}' }
+          if (-not $version) { throw 'Could not resolve a version.' }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Building FlowTrace $version for Revit ${{ matrix.revit }}"
+
+      - name: Build and package
+        shell: pwsh
+        run: |
+          ./tools/Build-FlowTrace.ps1 `
+            -Revit ${{ matrix.revit }} `
+            -Configuration Release `
+            -Version '${{ steps.version.outputs.version }}' `
+            -RevitApiVersion '${{ github.event.inputs.revitApiVersion }}' `
+            -Package
+
+      - name: Verify package
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist/*Revit${{ matrix.revit }}-*.zip | Select-Object -First 1
+          ./tools/Verify-Package.ps1 -Zip $zip.FullName -Revit ${{ matrix.revit }} -ExpectedVersion '${{ steps.version.outputs.version }}'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlowTrace-Revit${{ matrix.revit }}
+          path: |
+            dist/*Revit${{ matrix.revit }}-*.zip
+            dist/*Revit${{ matrix.revit }}-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  web:
+    name: review page
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build single file
+        run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flowtrace-review-page
+          path: web/dist/index.html
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: [addin, web]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Collect assets
+        run: |
+          ls -la dist
+          mkdir -p release-assets
+          cp dist/*.zip dist/*.sha256 release-assets/
+          cp dist/index.html release-assets/flowtrace-review.html || true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "FlowTrace ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --verify-tag
+
+      - name: Summary
+        run: |
+          {
+            echo "### FlowTrace ${GITHUB_REF_NAME}"
+            echo ""
+            echo "Install or update with:"
+            echo '```cmd'
+            echo "update.cmd"
+            echo '```'
+            echo ""
+            echo "Assets:"
+            ls -1 release-assets
+          } >> "$GITHUB_STEP_SUMMARY"
