@@ -41,7 +41,9 @@ namespace FlowTrace.Core.Tags
         {
             if (!HasSource)
             {
-                return "No size tag file. Sizes stay on layer rules.";
+                return "No tag file found. Link the DWG in Revit so FlowTrace can read its text directly "
+                     + "(a DXF or Text,X,Y CSV next to it also works). "
+                     + "Sizes fall back to layer rules and the measured width.";
             }
             return string.Format(
                 CultureInfo.InvariantCulture,

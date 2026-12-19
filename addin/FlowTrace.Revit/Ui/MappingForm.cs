@@ -68,8 +68,8 @@ namespace FlowTrace.Ui
             };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 132F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 140F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
             layout.Controls.Add(_summary, 0, 0);
             layout.Controls.Add(_grid, 0, 1);
             layout.Controls.Add(settings, 0, 2);
@@ -176,57 +176,56 @@ namespace FlowTrace.Ui
             {
                 Text = "Detection settings",
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                Location = new Point(12, 6),
+                Location = new Point(12, 2),
                 AutoSize = true
             };
             panel.Controls.Add(heading);
 
-            minPairWidth = MakeNumeric(20, 2000, (decimal)_original.Tolerances.MinPairWidthMm, new Point(12, 32));
-            maxPairWidth = MakeNumeric(100, 6000, (decimal)_original.Tolerances.MaxPairWidthMm, new Point(12, 62));
-            snapTolerance = MakeNumeric(0, 200, (decimal)_original.Tolerances.SnapToleranceMm, new Point(210, 32));
-            minRunLength = MakeNumeric(0, 5000, (decimal)_original.Tolerances.MinSegmentLengthMm, new Point(210, 62));
-            unknownSizePolicy = MakeCombo(new[] { "skip", "default-with-flag" }, _original.Policies.UnknownSizePolicy, new Point(410, 32));
-            buildSelection = MakeCombo(new[] { "all-resolved", "approved-only" }, _original.Policies.BuildSelection, new Point(410, 62));
-            levelOverride = new TextBox
-            {
-                Location = new Point(620, 62),
-                Width = 150,
-                Text = _original.Geometry.LevelName ?? ""
-            };
-            ductAspectRatio = MakeNumeric(0, 10, (decimal)_original.Geometry.DuctAspectRatio, new Point(12, 92));
+            // 4 columns x 2 rows of label/control pairs. Spacing is generous on purpose: the earlier
+            // single strip overlapped itself as soon as a seventh field appeared.
+            const int col1 = 12, col2 = 230, col3 = 448, col4 = 666;
+            const int row1Label = 26, row1Control = 44, row2Label = 84, row2Control = 102;
+
+            minPairWidth = MakeNumeric(20, 2000, (decimal)_original.Tolerances.MinPairWidthMm, new Point(col1, row1Control));
+            maxPairWidth = MakeNumeric(100, 6000, (decimal)_original.Tolerances.MaxPairWidthMm, new Point(col2, row1Control));
+            snapTolerance = MakeNumeric(0, 200, (decimal)_original.Tolerances.SnapToleranceMm, new Point(col3, row1Control));
+            minRunLength = MakeNumeric(0, 5000, (decimal)_original.Tolerances.MinSegmentLengthMm, new Point(col4, row1Control));
+
+            unknownSizePolicy = MakeCombo(new[] { "skip", "default-with-flag" }, _original.Policies.UnknownSizePolicy, new Point(col1, row2Control));
+            buildSelection = MakeCombo(new[] { "all-resolved", "approved-only" }, _original.Policies.BuildSelection, new Point(col2, row2Control));
+
+            ductAspectRatio = MakeNumeric(0, 10, (decimal)_original.Geometry.DuctAspectRatio, new Point(col3, row2Control));
             ductAspectRatio.DecimalPlaces = 1;
             ductAspectRatio.Increment = 0.5m;
             ductAspectRatio.Width = 110;
             // Set the value again now that decimals are allowed, otherwise 1.5 shows as 2.
             ductAspectRatio.Value = Math.Min(10m, Math.Max(0m, (decimal)_original.Geometry.DuctAspectRatio));
 
-            panel.Controls.Add(MakeLabel("Min paired edge width (mm)", new Point(12, 16)));
-            panel.Controls.Add(minPairWidth);
-            panel.Controls.Add(MakeLabel("Max paired edge width (mm)", new Point(12, 46)));
-            panel.Controls.Add(maxPairWidth);
-            panel.Controls.Add(MakeLabel("Snap tolerance (mm)", new Point(210, 16)));
-            panel.Controls.Add(snapTolerance);
-            panel.Controls.Add(MakeLabel("Min run length (mm)", new Point(210, 46)));
-            panel.Controls.Add(minRunLength);
-            panel.Controls.Add(MakeLabel("Unknown size", new Point(410, 16)));
-            panel.Controls.Add(unknownSizePolicy);
-            panel.Controls.Add(MakeLabel("Build selection", new Point(410, 46)));
-            panel.Controls.Add(buildSelection);
-            panel.Controls.Add(MakeLabel("Force level (optional)", new Point(620, 46)));
-            panel.Controls.Add(levelOverride);
-            panel.Controls.Add(MakeLabel("Duct aspect ratio w:h, 0 = off (height = width / ratio)", new Point(12, 76)));
-            panel.Controls.Add(ductAspectRatio);
-
-            Label hint = new Label
+            levelOverride = new TextBox
             {
-                Text = "Types, system types and elevations live in the config JSON (Config button on the ribbon).",
-                Location = new Point(620, 16),
-                AutoSize = false,
-                Width = 380,
-                Height = 30,
-                ForeColor = Color.DimGray
+                Location = new Point(col4, row2Control),
+                Width = 150,
+                Text = _original.Geometry.LevelName ?? ""
             };
-            panel.Controls.Add(hint);
+
+            panel.Controls.Add(MakeLabel("Min paired width (mm)", new Point(col1, row1Label)));
+            panel.Controls.Add(minPairWidth);
+            panel.Controls.Add(MakeLabel("Max paired width (mm)", new Point(col2, row1Label)));
+            panel.Controls.Add(maxPairWidth);
+            panel.Controls.Add(MakeLabel("Snap tolerance (mm)", new Point(col3, row1Label)));
+            panel.Controls.Add(snapTolerance);
+            panel.Controls.Add(MakeLabel("Min run length (mm)", new Point(col4, row1Label)));
+            panel.Controls.Add(minRunLength);
+
+            panel.Controls.Add(MakeLabel("Unknown size", new Point(col1, row2Label)));
+            panel.Controls.Add(unknownSizePolicy);
+            panel.Controls.Add(MakeLabel("Build selection", new Point(col2, row2Label)));
+            panel.Controls.Add(buildSelection);
+            panel.Controls.Add(MakeLabel("Duct aspect ratio w:h (0 = off)", new Point(col3, row2Label)));
+            panel.Controls.Add(ductAspectRatio);
+            panel.Controls.Add(MakeLabel("Force level (optional)", new Point(col4, row2Label)));
+            panel.Controls.Add(levelOverride);
+
             return panel;
         }
 
@@ -237,7 +236,7 @@ namespace FlowTrace.Ui
             Button save = new Button { Text = "Save mapping", DialogResult = DialogResult.OK, Width = 130, Dock = DockStyle.Right };
             Button cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 100, Dock = DockStyle.Right };
             Button openConfig = new Button { Text = "Open config file", Width = 130, Dock = DockStyle.Left };
-            Button guess = new Button { Text = "Auto-guess unmapped", Width = 150, Dock = DockStyle.Left };
+            Button guess = new Button { Text = "Auto-guess unmapped", Width = 165, Dock = DockStyle.Left };
 
             save.Click += delegate
             {

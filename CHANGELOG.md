@@ -39,6 +39,14 @@ The linked drawing is now the tag source on its own: no `SAVEAS > DXF` export, n
 - `docs/TAGS.md`, `docs/ARCHITECTURE.md`, `README.md` and the review-page sample describe the DWG as
   the tag source, with DXF/CSV as fallbacks.
 
+## 0.3.2 — readable mapping window
+
+- The mapping window's **Detection settings** strip was a single row of eight controls and overlapped
+  itself once "Duct aspect ratio" was added (labels clipped, numbers on top of each other). It is now a
+  4 x 2 grid with fixed spacing, and the button row grew so "Auto-guess unmapped" stops wrapping.
+- (0.4.0 note: the "DWG itself is not enough" wording added in 0.3.2 is superseded — FlowTrace now
+  reads the linked DWG directly.)
+
 ## 0.3.1 — a tag always outranks the aspect ratio
 
 - A size tag that disagrees with a height derived from `ductAspectRatio` no longer raises a false
