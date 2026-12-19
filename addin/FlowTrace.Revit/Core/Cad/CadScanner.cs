@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Autodesk.Revit.DB;
 using FlowTrace.Core.Config;
 using FlowTrace.Core.Model;
+using FlowTrace.Core.Revit;
 
 namespace FlowTrace.Core.Cad
 {
@@ -60,13 +61,13 @@ namespace FlowTrace.Core.Cad
 
                 CadImportInfo info = new CadImportInfo
                 {
-                    ElementId = import.Id.IntegerValue,
+                    ElementId = Ids.ToInt(import.Id),
                     Name = SafeName(import),
                     CategoryName = import.Category == null ? "" : import.Category.Name,
                     IsLinked = import.IsLinked,
                     IsPinned = import.Pinned,
                     LevelName = ResolveLevelName(doc, import),
-                    LevelId = import.LevelId == null ? -1 : import.LevelId.IntegerValue,
+                    LevelId = Ids.ToInt(import.LevelId),
                     ViewName = ResolveOwnerViewName(doc, import),
                     ScaleFactor = 1,
                     SourcePath = ResolveSourcePath(import)

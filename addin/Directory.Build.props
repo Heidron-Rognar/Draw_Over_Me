@@ -10,9 +10,12 @@
   -->
   <PropertyGroup>
     <RevitVersion Condition="'$(RevitVersion)' == ''">2024</RevitVersion>
-    <FlowTraceVersion Condition="'$(FlowTraceVersion)' == ''">0.1.0</FlowTraceVersion>
+    <FlowTraceVersion Condition="'$(FlowTraceVersion)' == ''">0.2.0</FlowTraceVersion>
 
     <FlowTraceTargetFramework Condition="'$(RevitVersion)' &gt;= '2025'">net8.0-windows</FlowTraceTargetFramework>
+
+    <!-- Revit 2026 removed ElementId.IntegerValue (ElementId.Value exists from 2023). -->
+    <DefineConstants Condition="'$(RevitVersion)' &gt;= '2026'">$(DefineConstants);REVIT2026_OR_LATER</DefineConstants>
     <FlowTraceTargetFramework Condition="'$(FlowTraceTargetFramework)' == ''">net48</FlowTraceTargetFramework>
 
     <!-- Nice3point.Revit.Api packages mirror the yearly Revit API, so no Revit install is needed to build. -->
