@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(FlowTraceTargetFramework)</TargetFramework>
+    <AssemblyName>FlowTrace.Revit</AssemblyName>
+    <RootNamespace>FlowTrace</RootNamespace>
+
+    <Version>$(FlowTraceVersion)</Version>
+    <AssemblyVersion>$(FlowTraceVersion).0</AssemblyVersion>
+    <FileVersion>$(FlowTraceVersion).0</FileVersion>
+    <AssemblyTitle>FlowTrace for Revit</AssemblyTitle>
+    <Product>FlowTrace</Product>
+    <Company>FlowTrace</Company>
+
+    <UseWindowsForms Condition="'$(TargetFramework)' == 'net8.0-windows'">true</UseWindowsForms>
+    <OutputPath>$(FlowTraceArtifactsDir)</OutputPath>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <NoWarn>MSB3277;NU1701;CS0618;CS1591</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- Default: Revit API from NuGet, so CI (and any machine without Revit) can build. -->
+  <ItemGroup Condition="'$(RevitApiDir)' == ''">
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <!-- Offline: dotnet build -p:RevitApiDir="C:\Program Files\Autodesk\Revit 2024" -->
+  <ItemGroup Condition="'$(RevitApiDir)' != ''">
+    <Reference Include="RevitAPI">
+      <HintPath>$(RevitApiDir)\RevitAPI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="RevitAPIUI">
+      <HintPath>$(RevitApiDir)\RevitAPIUI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- .NET Framework 4.8 needs a few framework references and System.Text.Json from NuGet. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <!-- Lets net48 build on machines/CI without the .NET Framework targeting pack installed. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="FlowTrace.addin.template" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
