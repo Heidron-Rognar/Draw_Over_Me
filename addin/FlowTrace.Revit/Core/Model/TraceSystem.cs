@@ -128,12 +128,12 @@ namespace FlowTrace.Core.Model
             return TraceSystem.Unknown;
         }
 
-        public static bool IsDuct(TraceSystem system)
+        public static bool IsDuct(this TraceSystem system)
         {
             return system == TraceSystem.DuctSupply || system == TraceSystem.DuctReturn || system == TraceSystem.DuctExhaust;
         }
 
-        public static bool IsPipe(TraceSystem system)
+        public static bool IsPipe(this TraceSystem system)
         {
             return system == TraceSystem.ChwSupply || system == TraceSystem.ChwReturn;
         }

@@ -76,7 +76,7 @@ namespace FlowTrace.Ui
             _alignment = MakeCombo(new[] { "auto", "import-transform", "identity", "bounds-fit" }, tags.Alignment);
 
             _maxDistance = MakeNumeric(50, 5000, (decimal)tags.MaxDistanceMm, 10, "mm");
-            _maxLeader = MakeNumeric((decimal)tags.MaxDistanceMm, 20000, (decimal)tags.MaxLeaderMm, 50, "mm");
+            _maxLeader = MakeNumeric(tags.MaxDistanceMm, 20000, (decimal)tags.MaxLeaderMm, 50, "mm");
 
             _overrideExisting = new CheckBox
             {

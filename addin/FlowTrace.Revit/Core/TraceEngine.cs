@@ -7,6 +7,7 @@ using FlowTrace.Core.Config;
 using FlowTrace.Core.Geometry;
 using FlowTrace.Core.Model;
 using FlowTrace.Core.Revit;
+using Edge = FlowTrace.Core.Geometry.Edge;
 
 namespace FlowTrace.Core
 {
