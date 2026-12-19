@@ -4,6 +4,20 @@ Everything runs through `update.cmd` in the repository root. It is a thin batch 
 `tools/Update-FlowTrace.ps1`, which does the real work with plain Windows PowerShell 5.1 (no extra
 modules, no admin rights, no PATH changes).
 
+## Double-click it
+
+`Update-FlowTrace.cmd` in the repository root is the same updater with a prompt in front: it runs the
+check, tells you what it found, and waits for **Y** before touching anything.
+
+1. Right-click `Update-FlowTrace.cmd` -> *Send to* -> *Desktop (create shortcut)*.
+2. Rename the shortcut to *Update FlowTrace* and drag it wherever you like.
+3. Double-click it. The window stays open (`pause`) so you can read the result.
+
+Nothing needs admin rights: everything it writes lives under your own `%LOCALAPPDATA%` and `%APPDATA%`.
+A newer version installs into its own folder, so **Revit may stay open** during the update - restart it
+afterwards to load the new build. Only `update.cmd --force` (reinstalling the version that is currently
+loaded) needs Revit closed.
+
 ## Command reference
 
 ```cmd

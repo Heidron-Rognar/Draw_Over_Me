@@ -39,8 +39,15 @@ if not "%~1"=="" (
     for %%A in (%*) do call :Normalize "%%~A"
 )
 
+rem A marker, then the exit code: if the marker appears and the banner does not, Windows
+rem PowerShell produced nothing at all, which is a machine problem rather than a script bug.
+echo   ^> powershell -File tools\Update-FlowTrace.ps1 !ARGS!
 powershell.exe -NoProfile -NoLogo -ExecutionPolicy Bypass -File "%PS_SCRIPT%" !ARGS!
 set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" (
+    echo.
+    echo   x updater exited with code %RC%
+)
 exit /b %RC%
 
 :Normalize
