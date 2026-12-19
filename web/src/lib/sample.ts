@@ -36,6 +36,8 @@ interface RunSpec {
   diameterMm?: number | null;
   confidence?: number;
   flags?: string[];
+  /** tag | layer | geometry | none - the sample shows all three so the review page can be checked. */
+  sizeSource?: string;
 }
 
 const SUPPLY_Y = 9000;
@@ -368,6 +370,18 @@ function buildSegments(): PreviewSegment[] {
       if (diameterMm) sizeLabel = `DN${diameterMm}`;
       else if (widthMm && heightMm) sizeLabel = `${widthMm}x${heightMm}`;
 
+      // Mostly tags, like a real drawing: the exhaust run is only sized by its layer and the
+      // flagged supply spur keeps its measured width so the differences are visible.
+      const sizeSource =
+        run.sizeSource ??
+        (!widthMm && !diameterMm
+          ? "none"
+          : run.flags?.some((flag) => flag.includes("conflict"))
+            ? "geometry"
+            : run.system === "duct-exhaust"
+              ? "layer"
+              : "tag");
+
       segments.push({
         id: `S${String(index).padStart(4, "0")}`,
         sourceId,
@@ -386,6 +400,7 @@ function buildSegments(): PreviewSegment[] {
         diameterMm,
         shape: diameterMm ? "round" : "rectangular",
         sizeText: widthMm && heightMm ? `${widthMm}x${heightMm}` : diameterMm ? `DN${diameterMm}` : "",
+        sizeSource,
         confidence: run.confidence ?? 0.8,
         flags: run.flags ? [...run.flags] : [],
         state: "pending",
@@ -485,8 +500,8 @@ export function buildSamplePreview(): PreviewModel {
   }));
 
   const preview: PreviewModel = {
-    schemaVersion: 2,
-    generator: "FlowTrace 0.1.0 (sample data)",
+    schemaVersion: 3,
+    generator: "FlowTrace 0.2.0 (sample data)",
     generatedUtc: new Date("2026-12-18T09:12:00Z").toISOString(),
     units: "mm",
     document: {
@@ -520,6 +535,28 @@ export function buildSamplePreview(): PreviewModel {
       lowConfidenceThreshold: 0.5,
       unknownSizePolicy: "skip",
       profileName: "sample",
+      sizeTagsEnabled: true,
+      tagSource: "M-101_HVAC_Level1.dxf",
+      tagAlignment: "import-transform",
+    },
+    tags: {
+      sourceFile: "C:\\Projects\\Sample tower\\CAD\\M-101_HVAC_Level1.dxf",
+      kind: "dxf",
+      units: "mm",
+      alignment: "import-transform",
+      labelsRead: 214,
+      labelsWithSize: 131,
+      applied: 118,
+      ambiguous: 4,
+      unmatched: 9,
+      conflicts: 2,
+      matchRate: 0.9,
+      notes: [
+        "Found next to the linked CAD: M-101_HVAC_Level1.dwg",
+        "Tags placed with the 'import-transform' alignment.",
+        "9 size labels did not land within 500 mm of a traced run.",
+      ],
+      hasSource: true,
     },
     cadFiles: [
       {
@@ -533,6 +570,7 @@ export function buildSamplePreview(): PreviewModel {
     notes: [
       "Synthetic sample - no project data. Load a real preview.json from the add-in to review your own drawing.",
       "Paired-edge detection used: 268 edges paired, 12 unpaired.",
+      "118 of 131 size tag(s) applied from M-101_HVAC_Level1.dxf (DXF, import-transform). 4 ambiguous, 9 unmatched, 2 conflict(s).",
     ],
     counts: {
       segments: 0,

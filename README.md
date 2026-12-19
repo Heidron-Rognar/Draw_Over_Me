@@ -15,6 +15,8 @@ until you have seen every run, every flag and every exclusion.
           |
    Layer mapping         ->  duct / CHW systems, tolerances, level
           |
+   Size tags (read only) ->  duct / pipe sizes from the drawing's tags (DXF or CSV)
+          |
    Preview (read only)   ->  FlowTrace/preview-latest.json  +  browser review page
           |
    Build (transactional) ->  native ducts + pipes, SourceId tagged, duplicate safe
@@ -33,7 +35,7 @@ update.cmd --source
 ```
 
 `--source` builds the add-in for the Revit versions found on your machine and installs it. Then
-**restart Revit**: a **FlowTrace** tab appears with `Scan CAD · Layer mapping · Preview · Build · Take-off`.
+**restart Revit**: a **FlowTrace** tab appears with `Scan CAD · Layer mapping · Size tags · Preview · Build · Take-off`.
 
 Don't want to build? Install a published release instead:
 
@@ -49,8 +51,12 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 1. **Scan CAD** — pick the level/view where the DWG sits, read every curve.
 2. **Layer mapping** — map each CAD layer to a system (`duct-supply`, `chw-return`, …) or `ignore`.
    Unmapped layers are reported, never guessed silently.
-3. **Preview** — writes `FlowTrace/preview-latest.json` next to your `.rvt`.
-4. **Review page** — the browser app in `web/`:
+3. **Size tags** — point FlowTrace at a DXF (or a `Text,X,Y` CSV) of the same drawing. Duct and pipe
+   sizes come from the drawing's own tags; a tag beats a layer rule, and a tag that cannot be placed
+   unambiguously is reported instead of guessed. Revit never exposes imported CAD text, which is why
+   this is a separate file — see [docs/TAGS.md](docs/TAGS.md).
+4. **Preview** — writes `FlowTrace/preview-latest.json` next to your `.rvt`.
+5. **Review page** — the browser app in `web/`:
 
    ```cmd
    cd web
@@ -60,9 +66,9 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 
    Drag `preview-latest.json` onto the page, approve/exclude runs, fix sizes, re-map layers, then
    **Export decisions** as `preview-latest.decisions.json` in the same folder.
-5. **Build** — FlowTrace re-reads the preview and the decisions file, asks for confirmation, then
+6. **Build** — FlowTrace re-reads the preview and the decisions file, asks for confirmation, then
    creates ducts/pipes in chunked transactions inside one transaction group.
-6. **Take-off** — CSV quantities by level, system and size, plus a separate exclusions file.
+7. **Take-off** — CSV quantities by level, system and size, plus a separate exclusions file.
 
 ---
 
@@ -74,15 +80,17 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 | Layers | Read from the CAD graphics style category (`A-DUCT-SUPPLY`, `H-P-CHWS`, …). Ordered wildcard / contains / exact / regex rules decide the system. |
 | Runs | Single-line centre-line layers **or** paired-edge ducts. The mode is detected per layer (`auto`) or forced in config. |
 | Cleaning | Endpoint snapping, collinear merging, duplicate removal, minimum length, per-system dedupe. |
-| Sizes | From `layer rule size`, `layer name` (`600x400`, `DN150`) or paired-edge width. Unknown sizes are flagged, and by default **not built**. |
+| Sizes | From the drawing's **size tags** first (`600x400`, `DN150`, `Ø200`), then `layer rule size`, then the layer name, then the paired-edge width. Every run records where its size came from (`sizeSource`). Unknown sizes are flagged, and by default **not built**. |
+| Tags | Read from a DXF or `Text,X,Y` CSV of the same drawing, joined to the traced runs by position using the CAD link's transform. Ambiguous, far-away and shape-mismatched tags are reported, never applied. |
 | Levels | Level of the CAD import, else nearest level below, else the lowest level; can be forced by name. Elevation = level + per-system offset. |
 | Build | `Duct.Create` / `Pipe.Create` with types and system types that already exist in the project. Sizes applied by parameter name. |
 | Traceability | Every created element carries its CAD `SourceId` in extensible storage + comments, so re-runs skip duplicates and quantities reconcile. |
 | Failures | Per-element error log, failure ratio threshold, automatic rollback of the whole group. |
 
-**Explicitly out of scope today:** fittings and transitions, hangers, insulation, equipment, duct
-text parsing (DWG text is not exposed by the Revit API — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-for the planned sidecar/ACadSharp route), and any pricing. Straight runs only, flagged honestly.
+**Explicitly out of scope today:** fittings and transitions, hangers, insulation, equipment, reading
+text straight out of a **DWG** (the Revit API does not expose it, and the format is binary — export a
+DXF or a `Text,X,Y` CSV instead, see [docs/TAGS.md](docs/TAGS.md)), OCR of vectorised drawings, and any
+pricing. Straight runs only, flagged honestly.
 
 ---
 
@@ -97,7 +105,7 @@ for the planned sidecar/ACadSharp route), and any pricing. Straight runs only, f
 | `update.cmd --rollback` | switch the manifest back to the previously installed version |
 | `update.cmd --uninstall` | remove manifests (`--force` also deletes downloaded versions) |
 | `update.cmd --revit 2024,2025` | restrict to specific years |
-| `update.cmd --version 0.1.0` | install a specific release |
+| `update.cmd --version 0.2.0` | install a specific release |
 | `update.cmd --local-zip x.zip` | install from a zip you already have (offline / USB) |
 | `update.cmd --json` | machine readable result |
 
@@ -129,6 +137,7 @@ docs/                        architecture, mapping rules, updating, building, re
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | pipeline, algorithms, JSON contracts, extension points |
 | [docs/MAPPING.md](docs/MAPPING.md) | layer rules, size parsing, tolerance tuning |
+| [docs/TAGS.md](docs/TAGS.md) | size tags: DXF/CSV export, placement, refusals, config |
 | [docs/UPDATING.md](docs/UPDATING.md) | updater internals, install layout, releases, troubleshooting |
 | [docs/BUILDING.md](docs/BUILDING.md) | building locally, offline builds, CI matrix |
 | [docs/REVIEW-PAGE.md](docs/REVIEW-PAGE.md) | review page, decisions file, hosting |
@@ -147,7 +156,8 @@ docs/                        architecture, mapping rules, updating, building, re
 
 Early, deliberately small, and honest about it:
 
-* Every number comes with its provenance (SourceId, layer, confidence, flags).
+* Every number comes with its provenance (SourceId, layer, confidence, flags, and which source
+  supplied the size).
 * Anything unresolved is excluded and listed — never counted, never guessed.
 * Validate the take-off against a manual one on **one floor** before rolling it out.
 

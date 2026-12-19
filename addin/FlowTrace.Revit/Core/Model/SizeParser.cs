@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using FlowTrace.Core.Model;
@@ -34,6 +35,12 @@ namespace FlowTrace.Core.Model
             public string Text;
             public DuctShape Shape;
 
+            /// <summary>The text contained an "AxB" shape hint.</summary>
+            public bool RectHint;
+
+            /// <summary>The text contained Ø / DN / DIA.</summary>
+            public bool DiameterHint;
+
             public bool IsEmpty
             {
                 get
@@ -63,6 +70,7 @@ namespace FlowTrace.Core.Model
                     result.WidthMm = Math.Max(w, h);
                     result.HeightMm = Math.Min(w, h);
                     result.Shape = DuctShape.Rectangular;
+                    result.RectHint = true;
                     return result;
                 }
             }
@@ -75,6 +83,7 @@ namespace FlowTrace.Core.Model
                 {
                     result.DiameterMm = d;
                     result.Shape = DuctShape.Round;
+                    result.DiameterHint = true;
                     return result;
                 }
             }
@@ -103,6 +112,68 @@ namespace FlowTrace.Core.Model
                 }
             }
 
+            return result;
+        }
+
+        /// <summary>
+        /// Parses a size tag. Tags are noisier than layer names ("600W x 400H SUPPLY", "DN150 CHWS"),
+        /// so the cleanup is more aggressive before falling back to the shared parser.
+        /// </summary>
+        public static SizeResult ParseTag(string text, bool prefersDiameter)
+        {
+            SizeResult result = new SizeResult { Text = text };
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return result;
+            }
+
+            string cleaned = Regex.Replace(text, @"(?<=\d)\s*(?:mm|MM|Mm)(?![a-zA-Z])", " ");
+
+            // "600W x 400H" / "600 W x 400 H" - W/H are dimension markers, not names.
+            cleaned = Regex.Replace(cleaned, @"(?<=\d)\s*[wW]\s*(?=[xX×*])", " ");
+            cleaned = Regex.Replace(cleaned, @"(?<=\d)\s*[hH]\b", " ");
+            cleaned = Regex.Replace(cleaned, @"(?<=\d)\s*[wW]\b", " ");
+            cleaned = Regex.Replace(cleaned, @"\b(?:supply|return|exhaust|s\/a|r\/a|e\/a|chws|chwr|chw|sad|rad|ead)\b",
+                " ", RegexOptions.IgnoreCase);
+
+            SizeResult direct = Parse(cleaned, prefersDiameter);
+            if (!direct.IsEmpty)
+            {
+                direct.Text = text;
+                return direct;
+            }
+
+            // Last resort: one or two numbers in the label, but only when the label is *just* numbers.
+            // "ROOM 101", "FCU-03" and "LEVEL 2" are labels, not sizes, and must never become a duct size.
+            if (Regex.IsMatch(cleaned, "[A-Za-z]"))
+            {
+                return result;
+            }
+
+            List<double> numbers = new List<double>();
+            foreach (Match match in Regex.Matches(cleaned, @"\d{2,4}"))
+            {
+                double value;
+                if (TryParseMm(match.Value, out value))
+                {
+                    numbers.Add(value);
+                }
+            }
+
+            if (numbers.Count >= 2)
+            {
+                result.WidthMm = Math.Max(numbers[0], numbers[1]);
+                result.HeightMm = Math.Min(numbers[0], numbers[1]);
+                result.Shape = DuctShape.Rectangular;
+                result.RectHint = true;
+                return result;
+            }
+            if (numbers.Count == 1)
+            {
+                result.DiameterMm = numbers[0];
+                result.Shape = DuctShape.Round;
+                result.DiameterHint = true;
+            }
             return result;
         }
 

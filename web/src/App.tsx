@@ -73,7 +73,7 @@ function normalizePreview(raw: unknown): PreviewModel {
   }
 
   return {
-    schemaVersion: data.schemaVersion ?? 2,
+    schemaVersion: data.schemaVersion ?? 3,
     generator: data.generator,
     generatedUtc: data.generatedUtc,
     units: data.units ?? "mm",
@@ -84,6 +84,7 @@ function normalizePreview(raw: unknown): PreviewModel {
     layers: data.layers ?? [],
     exclusions: data.exclusions ?? [],
     settings: data.settings,
+    tags: data.tags,
     notes: data.notes ?? [],
     cadFiles: data.cadFiles ?? [],
     segments,
@@ -651,9 +652,19 @@ export default function App() {
           </>
         )}
         <span className="ml-auto flex items-center gap-2">
+          {preview?.tags?.hasSource && (
+            <span
+              className="text-emerald-300/80"
+              title={`${preview.tags.kind?.toUpperCase() ?? "tags"} · ${preview.tags.alignment || "auto"} · ${
+                preview.tags.ambiguous ?? 0
+              } ambiguous, ${preview.tags.conflicts ?? 0} conflict(s)`}
+            >
+              tags {preview.tags.applied ?? 0}/{preview.tags.labelsWithSize ?? 0}
+            </span>
+          )}
           {preview?.settings?.mode && <Badge tone="slate">mode: {preview.settings.mode}</Badge>}
           <span>{TRACEABLE_SYSTEMS.length} systems</span>
-          <span>schema v{preview?.schemaVersion ?? 2}</span>
+          <span>schema v{preview?.schemaVersion ?? 3}</span>
         </span>
       </footer>
 

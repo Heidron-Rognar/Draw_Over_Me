@@ -19,6 +19,7 @@ namespace FlowTrace.Core.Config
         public ToleranceOptions Tolerances { get; set; } = new ToleranceOptions();
         public List<LayerRule> Layers { get; set; } = LayerRule.DefaultRules();
         public List<SystemProfile> Systems { get; set; } = SystemProfile.DefaultProfiles();
+        public TagsOptions Tags { get; set; } = new TagsOptions();
         public PolicyOptions Policies { get; set; } = new PolicyOptions();
         public OutputOptions Output { get; set; } = new OutputOptions();
         public UpdateOptions Update { get; set; } = new UpdateOptions();
@@ -29,6 +30,7 @@ namespace FlowTrace.Core.Config
             if (Tolerances == null) Tolerances = new ToleranceOptions();
             if (Layers == null) Layers = new List<LayerRule>();
             if (Systems == null) Systems = new List<SystemProfile>();
+            if (Tags == null) Tags = new TagsOptions();
             if (Policies == null) Policies = new PolicyOptions();
             if (Output == null) Output = new OutputOptions();
             if (Update == null) Update = new UpdateOptions();
@@ -52,6 +54,7 @@ namespace FlowTrace.Core.Config
             }
 
             Tolerances.Clamp();
+            Tags.Clamp();
         }
 
         public SystemProfile ProfileFor(TraceSystem system)
@@ -245,6 +248,80 @@ namespace FlowTrace.Core.Config
         }
     }
 
+    /// <summary>
+    /// Size tags: the drawing's own annotations are the primary size source.
+    /// Revit never exposes text from an imported or linked DWG, so the text is read from a
+    /// DXF (or CSV) of the same drawing and joined to the traced runs by position.
+    /// </summary>
+    public sealed class TagsOptions
+    {
+        /// <summary>When false, sizes come from layer rules only (the old behaviour).</summary>
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>Path to a .dxf or .csv of labels. Empty = look next to the CAD link, then the .rvt.</summary>
+        public string SourceFile { get; set; } = "";
+
+        /// <summary>auto | dxf | csv</summary>
+        public string SourceKind { get; set; } = "auto";
+
+        /// <summary>auto | mm | cm | m | inch | ft. "auto" uses the DXF header, then mm.</summary>
+        public string LabelUnits { get; set; } = "auto";
+
+        /// <summary>auto | import-transform | identity | bounds-fit</summary>
+        public string Alignment { get; set; } = "auto";
+
+        /// <summary>A tag this close to a run is taken to belong to it (mm).</summary>
+        public double MaxDistanceMm { get; set; } = 500;
+
+        /// <summary>A tag further than this is never used, even with a leader (mm).</summary>
+        public double MaxLeaderMm { get; set; } = 3000;
+
+        /// <summary>Let a tag replace a size that came from a layer rule or from measured edges.</summary>
+        public bool OverrideExisting { get; set; } = true;
+
+        /// <summary>Allow a tag that is almost as close to a second run. Off by default: no silent guesses.</summary>
+        public bool AllowAmbiguous { get; set; } = false;
+
+        public void Clamp()
+        {
+            SourceKind = NormalizeChoice(SourceKind, "auto", "auto", "dxf", "csv");
+            LabelUnits = FlowTrace.Core.Tags.LabelUnits.Normalize(LabelUnits);
+            Alignment = NormalizeChoice(Alignment, "auto", "auto", "import-transform", "identity", "bounds-fit");
+            MaxDistanceMm = Clamp(MaxDistanceMm, 50, 5000);
+            MaxLeaderMm = Clamp(MaxLeaderMm, MaxDistanceMm, 20000);
+            if (SourceFile == null)
+            {
+                SourceFile = "";
+            }
+        }
+
+        private static string NormalizeChoice(string value, string fallback, params string[] allowed)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return fallback;
+            }
+            string trimmed = value.Trim().ToLowerInvariant();
+            foreach (string candidate in allowed)
+            {
+                if (candidate == trimmed)
+                {
+                    return trimmed;
+                }
+            }
+            return fallback;
+        }
+
+        private static double Clamp(double value, double min, double max)
+        {
+            if (value < min)
+            {
+                return min;
+            }
+            return value > max ? max : value;
+        }
+    }
+
     public sealed class PolicyOptions
     {
         /// <summary>skip | default-with-flag. Skip is the honest default.</summary>
@@ -304,7 +381,7 @@ namespace FlowTrace.Core.Config
 
     public static class ConfigStore
     {
-        public const int CurrentSchemaVersion = 2;
+        public const int CurrentSchemaVersion = 3;
         public const string ProjectConfigFileName = "flowtrace.config.json";
 
         public static string UserConfigPath
@@ -405,7 +482,8 @@ namespace FlowTrace.Core.Config
 
         private static void Migrate(FlowTraceConfig config)
         {
-            // v1 -> v2: paired-edge tolerances + policy block were introduced. Defaults already fill them in.
+            // v1 -> v2: paired-edge tolerances + policy block were introduced.
+            // v2 -> v3: size tags (Tags block). Defaults fill both in, so no data moves.
             config.SchemaVersion = CurrentSchemaVersion;
         }
 

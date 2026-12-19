@@ -56,8 +56,8 @@ The references are `Private=false`, so Revit API assemblies are never copied int
 ```
 dist/Revit2024/FlowTrace.Revit.dll        staging folder (used by update.cmd --source)
 dist/Revit2024/System.Text.Json.dll       net48 dependency
-dist/FlowTrace-Revit2024-0.1.0.zip        release asset
-dist/FlowTrace-Revit2024-0.1.0.zip.sha256 hash, verified by update.cmd
+dist/FlowTrace-Revit2024-0.2.0.zip        release asset
+dist/FlowTrace-Revit2024-0.2.0.zip.sha256 hash, verified by update.cmd
 ```
 
 ## CI
@@ -90,7 +90,7 @@ If you want faster iteration, point the manifest directly at `addin\artifacts\Re
 ## Verifying a package without Revit
 
 ```powershell
-tools\Verify-Package.ps1 -Zip dist\FlowTrace-Revit2024-0.1.0.zip -Revit 2024
+tools\Verify-Package.ps1 -Zip dist\FlowTrace-Revit2024-0.2.0.zip -Revit 2024
 ```
 
 It checks the package structure (`FlowTrace.Revit.dll`, dependencies, `VERSION`), that the version

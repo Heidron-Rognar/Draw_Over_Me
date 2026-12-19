@@ -1,6 +1,6 @@
 import { Badge, Button } from "./ui";
 import { mm } from "../lib/format";
-import { systemMeta, type PreviewSegment, type SegmentState } from "../types";
+import { sizeSourceMeta, systemMeta, type PreviewSegment, type SegmentState } from "../types";
 
 export interface SizePatch {
   widthMm?: number | null;
@@ -24,12 +24,14 @@ export function Inspector({ segment, state, onState, onSize, onClose }: Inspecto
         <p className="text-xs text-slate-400">Select a run on the plan to review it.</p>
         <p className="max-w-[220px] text-[11px] leading-relaxed text-slate-500">
           Dashed runs are flagged: no mating edge, unknown size, low confidence or a size conflict.
+          Sizes come from the drawing's tags first, then layer rules.
         </p>
       </div>
     );
   }
 
   const meta = systemMeta(segment.system);
+  const source = sizeSourceMeta(segment.sizeSource);
   const confidence = Math.round(segment.confidence * 100);
 
   return (
@@ -55,10 +57,16 @@ export function Inspector({ segment, state, onState, onSize, onClose }: Inspecto
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11.5px]">
           <Field label="Size" value={segment.sizeLabel} mono />
+          <div>
+            <dt className="text-[10px] uppercase tracking-wider text-slate-500">Size from</dt>
+            <dd className="mt-0.5" title={source.hint}>
+              <Badge tone={source.tone}>{source.label}</Badge>
+            </dd>
+          </div>
           <Field label="Length" value={`${(segment.lengthMm / 1000).toFixed(2)} m`} mono />
           <Field label="Level" value={segment.level || "—"} />
           <Field label="Elevation" value={mm(segment.zMm)} mono />
-          <Field label="Layer" value={segment.layer} mono wide />
+          <Field label="Layer" value={segment.layer} mono />
           <Field label="Shape" value={segment.shape || "—"} />
         </dl>
 
@@ -118,7 +126,7 @@ export function Inspector({ segment, state, onState, onSize, onClose }: Inspecto
           </div>
           {segment.sizeText && (
             <div className="flex items-baseline justify-between gap-2">
-              <dt className="text-slate-500">Size source</dt>
+              <dt className="text-slate-500">Size text</dt>
               <dd className="truncate font-mono text-slate-400">{segment.sizeText}</dd>
             </div>
           )}

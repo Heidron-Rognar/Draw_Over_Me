@@ -42,6 +42,12 @@ namespace FlowTrace.Core.Cad
         public int LevelId { get; set; }
         public string ViewName { get; set; }
         public double ScaleFactor { get; set; } = 1;
+
+        /// <summary>CAD feet -> project feet. Needed to place size tags read from the source DWG/DXF.</summary>
+        public CadTransform Transform { get; set; } = CadTransform.Identity();
+
+        /// <summary>Source file path when the CAD is a linked DWG (imports do not keep one).</summary>
+        public string SourcePath { get; set; } = "";
         public int CurveCount { get; set; }
         public int NestedInstanceCount { get; set; }
         public bool GeometryMissing { get; set; }

@@ -18,6 +18,9 @@ namespace FlowTrace.Core
         public List<LayerStat> Layers { get; set; } = new List<LayerStat>();
         public PairOutcome Pairing { get; set; } = new PairOutcome();
         public string LevelName { get; set; }
+
+        /// <summary>Result of the size-tag pass, when tags are enabled.</summary>
+        public FlowTrace.Core.Tags.TagMatchSummary Tags { get; set; }
         public double LevelElevationMm { get; set; }
         public int EdgeCount { get; set; }
 
@@ -167,7 +170,11 @@ namespace FlowTrace.Core
                     {
                         SizeParser.SizeResult size = SizeParser.Parse(profile.DefaultSize, segment.System.IsPipe());
                         SizeParser.Apply(segment, size);
-                        segment.AddFlag("default size applied");
+                        if (segment.HasSize)
+                        {
+                            segment.SizeSource = SizeSources.Default;
+                            segment.AddFlag("default size applied");
+                        }
                     }
                 }
 

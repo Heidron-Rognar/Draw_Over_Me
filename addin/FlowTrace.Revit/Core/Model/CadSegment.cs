@@ -31,6 +31,9 @@ namespace FlowTrace.Core.Model
         public DuctShape Shape { get; set; }
         public string SizeText { get; set; }
 
+        /// <summary>tag | rule | layer | geometry | default | review | none - see SizeSources.</summary>
+        public string SizeSource { get; set; } = SizeSources.None;
+
         /// <summary>0..1. Paired-edge centre lines score lower than genuine centre-line layers.</summary>
         public double Confidence { get; set; }
 
@@ -134,6 +137,7 @@ namespace FlowTrace.Core.Model
                 DiameterMm = DiameterMm,
                 Shape = Shape,
                 SizeText = SizeText,
+                SizeSource = SizeSource,
                 Confidence = Confidence,
                 Flags = new List<string>(Flags),
                 LevelName = LevelName,
@@ -202,6 +206,8 @@ namespace FlowTrace.Core.Model
         public const string ShortRun = "short run";
         public const string CrossingUntouched = "crossing not joined";
         public const string SizeConflict = "size conflict";
+        public const string SizeFromTag = "size from tag";
+        public const string SizeByLeader = "size tag by leader";
         public const string TypeMissing = "revit type missing";
         public const string SizeNotSettable = "size not settable";
         public const string AlreadyInModel = "already in model";

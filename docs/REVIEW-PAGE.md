@@ -24,13 +24,33 @@ drop it on a share, a GitHub Pages site or open it from disk.
    * solid lines are traced runs, dashed lines are flagged;
    * `×` markers are exclusions (things FlowTrace refused to build);
    * left panel: hide systems, re-map CAD layers live;
-   * click a run for size, length, elevation, confidence, layer, SourceId and flags;
-   * **Approve** / **Exclude**, override width/height/diameter.
+   * click a run for size, **where the size came from**, length, elevation, confidence, layer,
+     SourceId and flags;
+   * **Approve** / **Exclude**, override width/height/diameter (the override is tagged
+     `review override` and exported with the decisions).
 4. **Export decisions** → `preview-latest.decisions.json`. Save it next to `preview-latest.json`.
 5. In Revit: **Build**. The add-in loads the decisions file automatically, applies it to both the
    preview and the buildable segments, and then asks for confirmation.
 
 Approvals and overrides are also kept in `localStorage` per preview, so a refresh does not lose work.
+
+## Size provenance
+
+Every run carries `sizeSource`, and the inspector shows it as a badge:
+
+| `sizeSource` | Badge | Meaning |
+| --- | --- | --- |
+| `tag` | **size tag** (green) | read from the drawing's own size tag — the primary source |
+| `rule` | **layer rule** (grey) | fixed `size` on the matching layer rule |
+| `layer` | **layer name** (grey) | parsed out of the layer name |
+| `geometry` | **measured** (amber) | width between paired CAD edges |
+| `default` | **system default** (red) | fallback from the system profile — not in the drawing |
+| `review` | **review override** (blue) | set on this page |
+| `none` | **not set** (grey) | no size; the run stays flagged and Build skips it |
+
+The footer shows `tags 118/131` when the preview has a `tags` block: how many size labels were applied
+out of the ones that contained a size. The preview's `tags.notes` explain what was skipped
+(`ambiguous`, `unmatched`, `conflicts`), and those notes also appear in the **notes** tab.
 
 ## What the page computes
 

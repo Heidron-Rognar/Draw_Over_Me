@@ -81,6 +81,8 @@ export interface PreviewSegment {
   diameterMm?: number | null;
   shape?: string;
   sizeText?: string;
+  /** tag | rule | layer | geometry | default | review | none */
+  sizeSource?: string;
   confidence: number;
   flags: string[];
   state: SegmentState;
@@ -110,6 +112,26 @@ export interface PreviewSettings {
   unknownSizePolicy?: string;
   configPath?: string;
   profileName?: string;
+  sizeTagsEnabled?: boolean;
+  tagSource?: string;
+  tagAlignment?: string;
+}
+
+/** How the drawing's size tags were read and placed (schema v3). */
+export interface PreviewTagInfo {
+  sourceFile: string;
+  kind?: string;
+  units?: string;
+  alignment?: string;
+  labelsRead?: number;
+  labelsWithSize?: number;
+  applied?: number;
+  ambiguous?: number;
+  unmatched?: number;
+  conflicts?: number;
+  matchRate?: number;
+  notes?: string[];
+  hasSource?: boolean;
 }
 
 export interface PreviewCadFile {
@@ -145,6 +167,7 @@ export interface PreviewModel {
   segments: PreviewSegment[];
   exclusions?: PreviewExclusion[];
   settings?: PreviewSettings;
+  tags?: PreviewTagInfo;
   notes?: string[];
   cadFiles?: PreviewCadFile[];
 }
@@ -195,6 +218,32 @@ export const TRACEABLE_SYSTEMS: SystemKey[] = [
 
 export function systemMeta(key: string): SystemMeta {
   return SYSTEM_META[key] ?? SYSTEM_META.unknown;
+}
+
+export interface SizeSourceMeta {
+  label: string;
+  tone: "slate" | "amber" | "rose" | "emerald" | "sky" | "violet";
+  hint: string;
+}
+
+/** Where a run's size came from. Tags are the primary source; nothing here is a guess. */
+export function sizeSourceMeta(source?: string): SizeSourceMeta {
+  switch (source) {
+    case "tag":
+      return { label: "size tag", tone: "emerald", hint: "Read from the drawing's own size tag" };
+    case "rule":
+      return { label: "layer rule", tone: "slate", hint: "Fixed size on the layer rule" };
+    case "layer":
+      return { label: "layer name", tone: "slate", hint: "Size parsed from the layer name" };
+    case "geometry":
+      return { label: "measured", tone: "amber", hint: "Width measured between the paired CAD edges" };
+    case "default":
+      return { label: "system default", tone: "rose", hint: "Fallback size from the system profile - not from the drawing" };
+    case "review":
+      return { label: "review override", tone: "sky", hint: "Set by a reviewer on this page" };
+    default:
+      return { label: "not set", tone: "slate", hint: "No size - the run is flagged and skipped by Build" };
+  }
 }
 
 export function isFlagged(segment: PreviewSegment): boolean {

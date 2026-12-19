@@ -12,7 +12,7 @@ namespace FlowTrace.Core.Model
     /// </summary>
     public sealed class PreviewModel
     {
-        public const int CurrentSchemaVersion = 2;
+        public const int CurrentSchemaVersion = 3;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         public string Generator { get; set; } = "FlowTrace";
@@ -27,6 +27,7 @@ namespace FlowTrace.Core.Model
         public List<PreviewSegment> Segments { get; set; } = new List<PreviewSegment>();
         public List<PreviewExclusion> Exclusions { get; set; } = new List<PreviewExclusion>();
         public PreviewSettings Settings { get; set; } = new PreviewSettings();
+        public PreviewTagInfo Tags { get; set; } = new PreviewTagInfo();
         public List<string> Notes { get; set; } = new List<string>();
         public List<PreviewCadFile> CadFiles { get; set; } = new List<PreviewCadFile>();
     }
@@ -122,6 +123,9 @@ namespace FlowTrace.Core.Model
         public string Shape { get; set; } = "";
         public string SizeText { get; set; } = "";
 
+        /// <summary>tag | layer | rule | geometry | default | review | none.</summary>
+        public string SizeSource { get; set; } = "";
+
         public double Confidence { get; set; }
         public List<string> Flags { get; set; } = new List<string>();
         public string State { get; set; } = SegmentStates.Pending;
@@ -153,6 +157,31 @@ namespace FlowTrace.Core.Model
         public string UnknownSizePolicy { get; set; } = "skip";
         public string ConfigPath { get; set; } = "";
         public string ProfileName { get; set; } = "";
+        public string TagSource { get; set; } = "";
+        public string TagAlignment { get; set; } = "";
+        public bool SizeTagsEnabled { get; set; }
+    }
+
+    /// <summary>How the drawing's size tags were read and placed. Shown on the review page.</summary>
+    public sealed class PreviewTagInfo
+    {
+        public string SourceFile { get; set; } = "";
+        public string Kind { get; set; } = "";
+        public string Units { get; set; } = "";
+        public string Alignment { get; set; } = "";
+        public int LabelsRead { get; set; }
+        public int LabelsWithSize { get; set; }
+        public int Applied { get; set; }
+        public int Ambiguous { get; set; }
+        public int Unmatched { get; set; }
+        public int Conflicts { get; set; }
+        public double MatchRate { get; set; }
+        public List<string> Notes { get; set; } = new List<string>();
+
+        public bool HasSource
+        {
+            get { return !string.IsNullOrEmpty(SourceFile); }
+        }
     }
 
     public sealed class PreviewCadFile
@@ -218,17 +247,25 @@ namespace FlowTrace.Core.Model
                     continue;
                 }
                 segment.State = SegmentStates.Normalize(entry.State);
+                bool sizeChanged = false;
                 if (entry.WidthMm.HasValue && entry.WidthMm.Value > 0)
                 {
                     segment.WidthMm = entry.WidthMm;
+                    sizeChanged = true;
                 }
                 if (entry.HeightMm.HasValue && entry.HeightMm.Value > 0)
                 {
                     segment.HeightMm = entry.HeightMm;
+                    sizeChanged = true;
                 }
                 if (entry.DiameterMm.HasValue && entry.DiameterMm.Value > 0)
                 {
                     segment.DiameterMm = entry.DiameterMm;
+                    sizeChanged = true;
+                }
+                if (sizeChanged)
+                {
+                    segment.SizeSource = SizeSources.Review;
                 }
                 applied++;
             }
@@ -272,6 +309,10 @@ namespace FlowTrace.Core.Model
                 if (entry.DiameterMm.HasValue && entry.DiameterMm.Value > 0)
                 {
                     segment.DiameterMm = entry.DiameterMm;
+                }
+                if (entry.WidthMm.HasValue || entry.HeightMm.HasValue || entry.DiameterMm.HasValue)
+                {
+                    segment.SizeSource = SizeSources.Review;
                 }
                 applied++;
             }

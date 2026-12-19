@@ -3,11 +3,14 @@
 ## 1. Pipeline
 
 ```
-CadScanner ──► ScanResult ──► CenterlineBuilder ──► RunCleaner ──► TraceEngine ──► PreviewBuilder
- (Revit API)     (curves,        (edges → pairs        (snap, merge,    (levels,          (preview.json)
-                  layers)        or centre lines)       dedupe)          policies)
-                                        │
-                                        ▼
+CadScanner ──► ScanResult ──► CenterlineBuilder ──► RunCleaner ──► TraceEngine ────┐
+ (Revit API)    (curves,        (edges → pairs        (snap, merge,   (levels,     │ segments
+                 layers)        or centre lines)       dedupe)         policies)   │
+                                                                                 ▼
+LabelSource ──► LabelReader ──► TagMatcher ─────────────────────► PreviewBuilder ──► preview.json
+ (DXF / CSV)    (text + x,y)    (join tags to runs)                (contract)
+                                                                        │
+                                                                        ▼
                                   RouteBuilder ──► Reconciler ──► TakeoffExporter
                                   (Duct.Create /   (SourceId ↔     (CSV by level /
                                    Pipe.Create)     element)        system / size)
@@ -87,13 +90,50 @@ otherwise centre-line. `geometry.mode` forces either behaviour.
 **Crossings are never joined.** Only shared endpoints merge. A crossing is not a connection, and
 inventing one would corrupt connectivity and quantities.
 
-## 6. Sizes
+## 6. Sizes — tags first
 
-Sources, in order: fixed `layer rule size`, size embedded in the layer name (`600x400`, `150⌀`,
-`DN150`), paired-edge width. Rectangular ducts are normalised so width ≥ height.
+Precedence, highest first:
 
-Unknown sizes get the `size unknown` flag and, by default (`policies.unknownSizePolicy = "skip"`), are
-never built. `"default-with-flag"` uses the per-system `defaultSize` and says so in the report.
+1. **Size tags** — the drawing's own annotation text (`600x400`, `DN150`, `Ø200`, `600W x 400H SUPPLY`).
+2. Fixed `layer rule size`.
+3. Size embedded in the layer name (`A-DUCT-SUPPLY-900x500`).
+4. Width measured between paired CAD edges.
+5. `size unknown` flag (and, with `default-with-flag`, a per-system `defaultSize` that is reported).
+
+Every run records where its size came from (`sizeSource`: `tag | rule | layer | geometry | default |
+review | none`) and the review page shows it.
+
+Rectangular ducts are normalised so width ≥ height. Unknown sizes get the `size unknown` flag and, by
+default (`policies.unknownSizePolicy = "skip"`), are never built.
+
+### How tags are read (`Core/Tags/`)
+
+**The Revit API does not expose text from an imported or linked DWG.** `ImportInstance` gives geometry
+and a transform, and that is all; there is no `TextNote` for CAD content. So the tag text is read from
+the drawing file itself, outside Revit, and joined to the traced runs by position:
+
+```
+LabelSource  ──►  LabelReader            ──►  TagMatcher                ──►  CadSegment.SizeSource = "tag"
+(configured       DXF: TEXT/MTEXT/ATTRIB      place every label, find the
+ file, DXF next    with block expansion,      nearest run (≤ 500 mm), reject
+ to the link, or   $INSUNITS units)            ambiguous and shape-mismatched
+ labels CSV)      CSV: X,Y,Text columns        labels, write the size
+```
+
+* `LabelSource` resolution order: `tags.sourceFile` in the config → a DXF/`-labels.csv` beside the
+  linked DWG → `flowtrace-labels.csv|dxf`, `labels.csv`, `tags.csv` next to the `.rvt`.
+* Placement (`tags.alignment`): `import-transform` uses the CAD link's own transform
+  (`CadImportInfo.Transform`, captured by `CadScanner`), `identity` uses drawing coordinates as-is,
+  `bounds-fit` scales one bounding box onto the other when the drawing was re-scaled. `auto` tries
+  each and keeps the one that lands the most tags on a run.
+* A tag is rejected (and counted) when it is almost as close to a second run (`ambiguous`), when it
+  carries a rectangular size on a pipe or a round size on a known rectangular duct (`conflict`), or when
+  nothing is within `tags.maxLeaderMm` (`unmatched`). Nothing is guessed.
+* The pass writes `FlowTrace/tags.json` and a `Tags` block in the preview, and adds one note to the
+  preview so a reviewer can see what was read.
+
+DATEXTRACTION → CSV is the fallback for teams that cannot export a DXF; see
+[docs/TAGS.md](TAGS.md).
 
 ## 7. Build (`Core/Revit/RouteBuilder.cs`)
 
@@ -120,8 +160,8 @@ names in `SizeSetter` or rename the project parameters; a failure is reported as
 
 ```jsonc
 {
-  "schemaVersion": 2,
-  "generator": "FlowTrace 0.1.0",
+  "schemaVersion": 3,
+  "generator": "FlowTrace 0.2.0",
   "generatedUtc": "2026-12-19T09:12:00Z",
   "units": "mm",
   "document": { "title": "...", "number": "...", "revitVersion": "2024", "viewName": "..." },
@@ -136,11 +176,17 @@ names in `SizeSetter` or rename the project parameters; a failure is reported as
       "layer": "A-DUCT-SUPPLY", "system": "duct-supply", "level": "Level 1",
       "x1": 3000, "y1": 9000, "x2": 18000, "y2": 9000, "zMm": 3200,
       "lengthMm": 15000, "sizeLabel": "900x500", "widthMm": 900, "heightMm": 500,
+      "sizeSource": "tag", "sizeText": "900x500",
       "confidence": 0.9, "flags": [], "state": "pending"
     }
   ],
   "exclusions": [ { "layer": "S-COLS-STRUCT", "reason": "closed outline", "lengthMm": 0 } ],
-  "notes": [], "cadFiles": [], "settings": {}
+  "tags": {
+    "sourceFile": "C:\\Projects\\Tower\\CAD\\M-101.dxf", "kind": "dxf", "units": "mm",
+    "alignment": "import-transform", "labelsRead": 214, "labelsWithSize": 131,
+    "applied": 118, "ambiguous": 4, "unmatched": 9, "conflicts": 2, "matchRate": 0.9
+  },
+  "notes": [], "cadFiles": [], "settings": { "sizeTagsEnabled": true }
 }
 ```
 
@@ -166,9 +212,9 @@ preview and the buildable segments.
 
 ## 9. Extension points
 
-* **DWG text / sizes** — the Revit API does not expose imported CAD text. The intended route is a
-  sidecar reader (ACadSharp / ODA) that produces `x,y,text` rows which get matched to the nearest run.
-  The `SizeParser` already understands `600x400`, `Ø150`, `DN150`; only the label source is missing.
+* **DWG text / sizes** — implemented for DXF and CSV (see §6 and [docs/TAGS.md](TAGS.md)). DWG itself
+  is still binary: a native DWG reader (ACadSharp / ODA) would remove the `SAVEAS > DXF` step, and
+  `LabelReader` is where it would plug in — it only has to return `LabelItem { XMm, YMm, Text }`.
 * **Fittings** — `RouteBuilder` creates straight runs only. Fitting creation belongs in a follow-up that
   walks the snapped node graph and inserts elbows/tees at degree-2/degree-3 nodes.
 * **Agent assist** — `agent.md` scopes an optional agent to *propose* layer/size mappings. Any such

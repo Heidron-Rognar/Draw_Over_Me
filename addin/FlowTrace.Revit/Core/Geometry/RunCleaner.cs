@@ -294,6 +294,7 @@ namespace FlowTrace.Core.Geometry
                 DiameterMm = run.DiameterMm,
                 Shape = run.Shape,
                 SizeText = run.SizeText,
+                SizeSource = run.SizeSource,
                 Confidence = run.Confidence,
                 Flags = new List<string>(run.Flags),
                 Origin = run.Origin
@@ -345,6 +346,7 @@ namespace FlowTrace.Core.Geometry
                 DiameterMm = run.DiameterMm,
                 Shape = run.Shape,
                 SizeText = run.SizeText,
+                SizeSource = run.SizeSource,
                 Confidence = run.Confidence,
                 Flags = new List<string>(run.Flags),
                 ZMm = (run.A.ZMm + run.B.ZMm) / 2.0,

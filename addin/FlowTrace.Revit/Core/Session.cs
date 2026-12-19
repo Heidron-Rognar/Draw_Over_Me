@@ -5,6 +5,7 @@ using Autodesk.Revit.DB;
 using FlowTrace.Core.Cad;
 using FlowTrace.Core.Config;
 using FlowTrace.Core.Model;
+using FlowTrace.Core.Tags;
 
 namespace FlowTrace.Core
 {
@@ -153,6 +154,10 @@ namespace FlowTrace.Core
             }
 
             TraceOutcome trace = TraceEngine.Run(doc, scan, config);
+
+            // Sizes come from the drawing's tags; Revit cannot hand us that text, so the tag file is
+            // read separately and joined by position before the preview is built.
+            TagMatchSummary tags = TagPipeline.Apply(config, scan, trace);
             PreviewModel preview = PreviewBuilder.Build(doc, scan, trace, config, Session.ConfigInfo == null ? null : Session.ConfigInfo.SourcePath);
             Session.Trace = trace;
             Session.Preview = preview;
@@ -165,6 +170,11 @@ namespace FlowTrace.Core
                 DecisionsApplier.ApplyToSegments(trace.Segments, decisions, warnings);
                 preview.Notes.Add("Applied " + applied + " review decision(s) from " + Workspace.DecisionsPath(Workspace.ResolveFolder(doc, config)));
                 preview.Notes.AddRange(warnings);
+            }
+
+            if (tags != null && tags.HasSource)
+            {
+                TagPipeline.WriteSummary(tags, Workspace.ResolveFolder(doc, config));
             }
 
             WritePreview(doc, config, preview);

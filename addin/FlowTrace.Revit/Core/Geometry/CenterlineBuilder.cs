@@ -18,6 +18,7 @@ namespace FlowTrace.Core.Geometry
         public double? DiameterMm { get; set; }
         public DuctShape Shape { get; set; }
         public string SizeText { get; set; }
+        public string SizeSource { get; set; } = SizeSources.None;
         public double Confidence { get; set; }
         public List<string> Flags { get; set; } = new List<string>();
         public string Origin { get; set; }
@@ -364,6 +365,7 @@ namespace FlowTrace.Core.Geometry
             run.WidthMm = roundedWidth;
             run.Shape = DuctShape.Rectangular;
             run.SizeText = "paired edges";
+            run.SizeSource = SizeSources.Geometry;
 
             ApplySize(run, string.IsNullOrEmpty(a.FixedSize) ? b.FixedSize : a.FixedSize, roundedWidth);
             return run;
@@ -392,6 +394,7 @@ namespace FlowTrace.Core.Geometry
         private static void ApplySize(RawRun run, string fixedSize, double? pairedWidthMm)
         {
             string text = string.IsNullOrWhiteSpace(fixedSize) ? run.Layer : fixedSize;
+            string source = string.IsNullOrWhiteSpace(fixedSize) ? SizeSources.Layer : SizeSources.Rule;
             SizeParser.SizeResult size = SizeParser.Parse(text, run.System.IsPipe());
             if (size.IsEmpty)
             {
@@ -403,6 +406,7 @@ namespace FlowTrace.Core.Geometry
                 run.Shape = DuctShape.Round;
                 run.DiameterMm = size.DiameterMm ?? size.WidthMm;
                 run.SizeText = size.Text;
+                run.SizeSource = source;
                 return;
             }
 
@@ -427,6 +431,7 @@ namespace FlowTrace.Core.Geometry
                 run.HeightMm = size.HeightMm;
                 run.Shape = DuctShape.Rectangular;
                 run.SizeText = size.Text;
+                run.SizeSource = source;
                 return;
             }
             if (size.DiameterMm.HasValue)
@@ -434,6 +439,7 @@ namespace FlowTrace.Core.Geometry
                 run.Shape = DuctShape.Round;
                 run.DiameterMm = size.DiameterMm;
                 run.SizeText = size.Text;
+                run.SizeSource = source;
             }
         }
 

@@ -16,11 +16,11 @@ update.cmd --rollback          restore the previously installed version
 update.cmd --uninstall         remove the Revit manifests
 update.cmd --uninstall --force also delete every downloaded version
 update.cmd --revit 2024,2025   restrict the run to specific years
-update.cmd --version 0.1.0     install a specific release (tag v0.1.0 or 0.1.0)
+update.cmd --version 0.2.0     install a specific release (tag v0.2.0 or 0.2.0)
 update.cmd --prerelease        allow pre-release builds
 update.cmd --force             reinstall even when the version matches
 update.cmd --no-hash-check     skip SHA-256 verification (not recommended)
-update.cmd --local-zip .\FlowTrace-Revit2024-0.1.0.zip
+update.cmd --local-zip .\FlowTrace-Revit2024-0.2.0.zip
 update.cmd --json              machine readable output (for scripts and CI)
 update.cmd --help              the full list
 ```
@@ -96,8 +96,8 @@ The changelog entry is taken from the commit history (`--generate-notes`).
 :: on a machine with a checkout
 tools\Build-FlowTrace.ps1 -Revit 2024 -Package
 
-:: copy dist\FlowTrace-Revit2024-0.1.0.zip to the target machine, then
-update.cmd --local-zip FlowTrace-Revit2024-0.1.0.zip
+:: copy dist\FlowTrace-Revit2024-0.2.0.zip to the target machine, then
+update.cmd --local-zip FlowTrace-Revit2024-0.2.0.zip
 ```
 
 `--local-zip` skips GitHub entirely and installs into the versioned folder with a manifest, so

@@ -45,17 +45,40 @@ export the resulting rules as `flowtrace-layer-rules.json`.
 
 ## 3. Sizes
 
-Resolution order:
+Resolution order (highest first):
 
-1. `size` on the matching layer rule (highest priority — good for a drawing that only labels sizes once).
-2. A size in the layer name: `600x400`, `600 X 400`, `600*400`, `Ø150`, `D150`, `DN150`, `150DIA`.
-3. The paired-edge width (ducts drawn as two lines).
+1. **Size tags** in the drawing — `600x400`, `600 X 400`, `600*400`, `Ø150`, `DN150`, `150DIA`,
+   `600W x 400H SUPPLY`. The drawing's own annotation is the most trustworthy source, so a tag
+   overrides everything below it. See [docs/TAGS.md](TAGS.md) for how the text is obtained.
+2. `size` on the matching layer rule (good for a drawing that only labels sizes once, or for a
+   schedule that says the whole layer is one size).
+3. A size in the layer name: `600x400`, `600 X 400`, `600*400`, `Ø150`, `D150`, `DN150`, `150DIA`.
+4. The paired-edge width (ducts drawn as two lines).
+
+Each run records which of those supplied its size (`sizeSource` in the preview, shown as a badge in the
+review page), so a take-off can be audited.
+
+```jsonc
+"tags": {
+  "enabled": true,
+  "sourceFile": "",              // empty = look next to the linked DWG, then the .rvt
+  "sourceKind": "auto",          // auto | dxf | csv
+  "labelUnits": "auto",          // auto | mm | cm | m | inch | ft (auto = DXF $INSUNITS, else mm)
+  "alignment": "auto",           // auto | import-transform | identity | bounds-fit
+  "maxDistanceMm": 500,          // a tag this close to a run belongs to it
+  "maxLeaderMm": 3000,           // never trust a tag further away than this
+  "overrideExisting": true,      // a tag beats a layer rule / measured width
+  "allowAmbiguous": false        // a tag almost as close to a second run is reported, not applied
+}
+```
 
 Rules of thumb:
 
 * Rectangular ducts are normalised so width ≥ height, matching Revit's convention.
-* Bare numbers are only trusted for pipes (`DN`-ish), never for ducts — a layer called `A-DUCT-400`
-  could be a size or a zone, so it is not assumed.
+* Bare numbers are trusted for pipes (`DN`-ish) and for a duct tag that is nothing but a number
+  (`600` on a round duct becomes ⌀600). A layer called `A-DUCT-400` is *not* assumed to be a size.
+* A tag is skipped and counted when it carries a rectangular size on a pipe run, or a round size on a
+  duct run known to be rectangular (`size conflict`). It is never averaged or "rounded to".`
 * If the traced size and the layer size disagree by more than 60 mm, the run gets a `size conflict`
   flag and both values are shown. Geometry wins for paired edges, because it is measured.
 * `unknownSizePolicy`:
@@ -87,8 +110,10 @@ Rules of thumb:
 | Flag | Meaning | What to do |
 | --- | --- | --- |
 | `no mating edge` | one side of a paired-edge duct has no partner | check the CAD for a missing line, or exclude the run |
-| `size unknown` | no size from rule, layer name or geometry | set a size in the review page or on the layer rule |
-| `size conflict` | layer size disagrees with measured width | confirm which is right and set it explicitly |
+| `size unknown` | no size from a tag, rule, layer name or geometry | add a readable tag, or set the size in the review page |
+| `size conflict` | a tag, a layer size and the measured width disagree | confirm which is right and set it explicitly |
+| `size from tag` | a size tag was applied (informational) | nothing - the best case |
+| `size tag by leader` | the tag sits 500–3000 mm from the run and was unambiguous | check the tag really belongs to that run |
 | `low confidence` | below the threshold (default 0.5) | review visually; excluded from Build by default |
 | `cad instance scaled` | the DWG import is not scale 1 | fix the import scale, then re-scan |
 | `closed outline` (exclusion) | closed polyline — riser, room, equipment | nothing, unless it really is a duct |

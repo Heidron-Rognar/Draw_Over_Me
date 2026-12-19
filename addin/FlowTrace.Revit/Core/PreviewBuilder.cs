@@ -34,7 +34,10 @@ namespace FlowTrace.Core
                     LowConfidenceThreshold = config.Tolerances.LowConfidenceThreshold,
                     UnknownSizePolicy = config.Policies.UnknownSizePolicy,
                     ConfigPath = configPath ?? "",
-                    ProfileName = config.ProfileName ?? ""
+                    ProfileName = config.ProfileName ?? "",
+                    SizeTagsEnabled = config.Tags != null && config.Tags.Enabled,
+                    TagSource = config.Tags == null ? "" : (config.Tags.SourceFile ?? ""),
+                    TagAlignment = config.Tags == null ? "" : (config.Tags.Alignment ?? "")
                 }
             };
 
@@ -86,6 +89,7 @@ namespace FlowTrace.Core
                     DiameterMm = segment.DiameterMm.HasValue ? (double?)Round(segment.DiameterMm.Value) : null,
                     Shape = segment.Shape.ToString().ToLowerInvariant(),
                     SizeText = segment.SizeText ?? "",
+                    SizeSource = segment.SizeSource ?? "",
                     Confidence = Math.Round(segment.Confidence, 2),
                     Flags = new List<string>(segment.Flags),
                     State = segment.State,
@@ -184,6 +188,26 @@ namespace FlowTrace.Core
             {
                 preview.Notes.Add(unmappedLayers + " layer(s) are not mapped to a system yet. Map them and re-run the preview.");
             }
+            if (outcome.Tags != null)
+            {
+                preview.Tags = new PreviewTagInfo
+                {
+                    SourceFile = outcome.Tags.SourceFile ?? "",
+                    Kind = outcome.Tags.Kind ?? "",
+                    Units = outcome.Tags.Units ?? "",
+                    Alignment = outcome.Tags.Alignment ?? "",
+                    LabelsRead = outcome.Tags.LabelsRead,
+                    LabelsWithSize = outcome.Tags.LabelsWithSize,
+                    Applied = outcome.Tags.Applied,
+                    Ambiguous = outcome.Tags.Ambiguous,
+                    Unmatched = outcome.Tags.Unmatched,
+                    Conflicts = outcome.Tags.Conflicts,
+                    MatchRate = Math.Round(outcome.Tags.MatchRate, 3),
+                    Notes = new List<string>(outcome.Tags.Notes ?? new List<string>())
+                };
+                preview.Notes.Add(outcome.Tags.Describe());
+            }
+
             preview.Notes.AddRange(outcome.Notes);
 
             if (scan != null && scan.Imports != null)

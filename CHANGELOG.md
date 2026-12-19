@@ -2,6 +2,41 @@
 
 All notable changes to FlowTrace. Version numbers match `VERSION` and the git tag.
 
+## 0.2.0 — sizes from the drawing's tags
+
+Duct and pipe sizes now come from the **tags on the drawing** instead of the layer name, which is what
+the brief asked for. The Revit API does not expose text from imported or linked CAD, so the text is read
+from the drawing file itself (DXF, or a `Text,X,Y` CSV) and joined to the traced runs by position.
+
+### Add-in (`addin/`)
+- **`Core/Tags/`**: `LabelSource` (configured file → DXF beside the linked DWG → project folder),
+  `DxfLabelReader` (TEXT/MTEXT/ATTRIB/ATTDEF, block expansion with scale/rotation/base point,
+  `$INSUNITS`, `%%d`/`%%c`/MTEXT formatting codes), `CsvLabelReader` (header discovery, any column
+  order, `DATAEXTRACTION` friendly), `TagMatcher` (placement + join + refusal rules).
+- **Placement**: `import-transform` (uses the CAD link's transform, now captured by `CadScanner`),
+  `identity`, `bounds-fit` (both axes must agree), and `auto` which keeps whichever lands the most tags.
+- **Precedence**: tag → layer rule size → layer name → measured paired-edge width → flagged unknown.
+  A tag only replaces a lower source; it never downgrades another tag.
+- **Refusals, not guesses**: ambiguous tags, tags beyond `maxLeaderMm`, rectangular sizes on pipes and
+  round sizes on rectangular ducts are counted and flagged (`size conflict`), never applied.
+- **`sizeSource` provenance** on every run (`tag | rule | layer | geometry | default | review | none`),
+  in the preview, the take-off and the review page. `SizeParser.ParseTag` handles tag text such as
+  `600W x 400H SUPPLY` and `DN150 CHWS`.
+- **Size tags window** (ribbon: *Size tags*): pick the file, choose units/placement/tolerances, **Test**
+  (a read-only trace + join, reported in the window), then save and preview.
+- `FlowTrace/tags.json` summary; preview `tags` block and notes; review overrides marked `review`.
+- Config `tags` block (schema 3, defaults added on load); preview schema 3.
+- `Session.Pipeline.Preview` runs the tag pass between tracing and the preview build.
+
+### Review page (`web/`)
+- Inspector shows **where the size came from** as a badge, and the footer shows `tags 118/131`.
+- `preview.tags` notes are surfaced in the notes tab; sample data now demonstrates tag, layer and
+  measured sizes side by side (schema 3).
+
+### Docs
+- New [docs/TAGS.md](docs/TAGS.md); size precedence updated in README, ARCHITECTURE and MAPPING;
+  REVIEW-PAGE documents the provenance badges.
+
 ## 0.1.0 — first usable build
 
 Rebuilt the project around a read → review → build → measure pipeline, with a `cmd` updater.

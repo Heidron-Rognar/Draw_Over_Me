@@ -138,6 +138,16 @@ namespace FlowTrace.Commands
                 content.AppendLine(string.Join("\r\n", lines.ToArray()));
             }
 
+            if (preview.Tags != null && preview.Tags.HasSource)
+            {
+                content.AppendLine();
+                content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "Sizes from tags: {0} of {1} applied ({2:0}%) - {3}",
+                    preview.Tags.Applied, preview.Tags.LabelsWithSize,
+                    preview.Tags.MatchRate * 100,
+                    System.IO.Path.GetFileName(preview.Tags.SourceFile)));
+            }
+
             if (preview.Notes.Count > 0)
             {
                 content.AppendLine();

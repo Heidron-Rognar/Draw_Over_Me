@@ -68,8 +68,20 @@ namespace FlowTrace.Core.Cad
                     LevelName = ResolveLevelName(doc, import),
                     LevelId = import.LevelId == null ? -1 : import.LevelId.IntegerValue,
                     ViewName = ResolveOwnerViewName(doc, import),
-                    ScaleFactor = 1
+                    ScaleFactor = 1,
+                    SourcePath = ResolveSourcePath(import)
                 };
+
+                // The CAD -> project placement. ImportInstance.GetTransform() is the documented source;
+                // it is what lets size tags read from the drawing file land on the right runs.
+                try
+                {
+                    info.Transform = ToCadTransform(import.GetTransform());
+                }
+                catch (Exception)
+                {
+                    info.Transform = CadTransform.Identity();
+                }
 
                 GeometryElement geometry = null;
                 try
@@ -176,6 +188,12 @@ namespace FlowTrace.Core.Cad
                     {
                         info.ScaleFactor = scale;
                     }
+                    if (depth == 0 && instance.Transform != null && info.Transform != null && info.Transform.IsIdentity)
+                    {
+                        // Fallback for the rare import whose own transform is identity but whose
+                        // geometry instance carries a scale/rotation.
+                        info.Transform = ToCadTransform(instance.Transform);
+                    }
                     if (!config.Geometry.IncludeNestedBlocks)
                     {
                         continue;
@@ -217,6 +235,53 @@ namespace FlowTrace.Core.Cad
                         curves.Add(cadCurve);
                     }
                 }
+            }
+        }
+
+        private static CadTransform ToCadTransform(Transform transform)
+        {
+            if (transform == null)
+            {
+                return CadTransform.Identity();
+            }
+            try
+            {
+                XYZ x = transform.BasisX;
+                XYZ y = transform.BasisY;
+                XYZ z = transform.BasisZ;
+                XYZ o = transform.Origin;
+                return CadTransform.FromBasis(x.X, x.Y, x.Z, y.X, y.Y, y.Z, z.X, z.Y, z.Z, o.X, o.Y, o.Z);
+            }
+            catch (Exception)
+            {
+                return CadTransform.Identity();
+            }
+        }
+
+        /// <summary>Linked CAD keeps a file reference; embedded imports usually do not.</summary>
+        private static string ResolveSourcePath(ImportInstance import)
+        {
+            try
+            {
+                if (!import.IsLinked)
+                {
+                    return "";
+                }
+                ExternalFileReference reference = import.GetExternalFileReference();
+                if (reference == null)
+                {
+                    return "";
+                }
+                ModelPath modelPath = reference.GetAbsolutePath();
+                if (modelPath == null)
+                {
+                    return "";
+                }
+                return ModelPathUtils.ConvertModelPathToUserVisiblePath(modelPath) ?? "";
+            }
+            catch (Exception)
+            {
+                return "";
             }
         }
 
