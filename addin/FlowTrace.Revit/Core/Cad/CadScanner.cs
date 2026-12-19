@@ -49,7 +49,7 @@ namespace FlowTrace.Core.Cad
                 return result;
             }
 
-            Options options = BuildOptions(doc);
+            Options options = BuildOptions();
 
             foreach (Element element in imports)
             {
@@ -133,17 +133,18 @@ namespace FlowTrace.Core.Cad
             return result;
         }
 
-        private static Options BuildOptions(Document doc)
+        private static Options BuildOptions()
         {
+            // Never assign both DetailLevel and View to the same Options. The View setter throws
+            // InvalidOperationException("DetailLevel is already set when DetailLevel is set
+            // view-specific geometry can't be extracted.") as soon as DetailLevel has a value, and
+            // that aborted every scan on a plan view. Imported CAD is model geometry rather than
+            // view-specific geometry, so DetailLevel alone is the correct choice - and Fine keeps
+            // arcs and block geometry from being flattened for display.
             Options options = new Options();
             options.ComputeReferences = false;
             options.IncludeNonVisibleObjects = false;
             options.DetailLevel = ViewDetailLevel.Fine;
-            // A plan view gives the flattest, cheapest geometry; fall back to the 3D view otherwise.
-            if (doc.ActiveView is ViewPlan)
-            {
-                options.View = doc.ActiveView;
-            }
             return options;
         }
 

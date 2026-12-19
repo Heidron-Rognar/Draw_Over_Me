@@ -10,7 +10,7 @@
   -->
   <PropertyGroup>
     <RevitVersion Condition="'$(RevitVersion)' == ''">2024</RevitVersion>
-    <FlowTraceVersion Condition="'$(FlowTraceVersion)' == ''">0.2.0</FlowTraceVersion>
+    <FlowTraceVersion Condition="'$(FlowTraceVersion)' == ''">0.2.1</FlowTraceVersion>
 
     <FlowTraceTargetFramework Condition="'$(RevitVersion)' &gt;= '2025'">net8.0-windows</FlowTraceTargetFramework>
 

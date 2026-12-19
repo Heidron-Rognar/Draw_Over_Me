@@ -2,6 +2,15 @@
 
 All notable changes to FlowTrace. Version numbers match `VERSION` and the git tag.
 
+## 0.2.1 — scanning imported CAD works again
+
+### Add-in (`addin/`)
+- **Fixed `Scan CAD` failing on every plan view.** `Options.DetailLevel` and `Options.View` cannot both
+  be assigned: the `View` setter throws `InvalidOperationException` ("DetailLevel is already set when
+  DetailLevel is set view-specific geometry can't be extracted"), which Revit surfaces as a blocking
+  error dialog and no scan at all. Revised `CadScanner.BuildOptions` sets the detail level only —
+  imported CAD is model geometry, not view-specific geometry, so no view is needed.
+
 ## 0.2.0 — sizes from the drawing's tags
 
 Duct and pipe sizes now come from the **tags on the drawing** instead of the layer name, which is what
