@@ -12,7 +12,7 @@ namespace FlowTrace.Core.Model
     /// </summary>
     public sealed class PreviewModel
     {
-        public const int CurrentSchemaVersion = 3;
+        public const int CurrentSchemaVersion = 4;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         public string Generator { get; set; } = "FlowTrace";
@@ -86,6 +86,9 @@ namespace FlowTrace.Core.Model
         public string MatchedBy { get; set; } = "";
         public double Confidence { get; set; }
         public bool Ignored { get; set; }
+
+        /// <summary>True when the system came from a name guess or a tag rather than a layer rule.</summary>
+        public bool Detected { get; set; }
     }
 
     public sealed class PreviewCounts
@@ -127,6 +130,10 @@ namespace FlowTrace.Core.Model
         public string SizeSource { get; set; } = "";
 
         public double Confidence { get; set; }
+
+        /// <summary>rule | guess | tag | none - where the system came from. Missing in pre-v4 previews.</summary>
+        public string SystemSource { get; set; } = SystemSources.Rule;
+
         public List<string> Flags { get; set; } = new List<string>();
         public string State { get; set; } = SegmentStates.Pending;
         public string ElementId { get; set; }
@@ -160,6 +167,9 @@ namespace FlowTrace.Core.Model
         public string TagSource { get; set; } = "";
         public string TagAlignment { get; set; } = "";
         public bool SizeTagsEnabled { get; set; }
+
+        /// <summary>System detection from layer names and tag text is on.</summary>
+        public bool SystemDetectionEnabled { get; set; } = true;
     }
 
     /// <summary>How the drawing's size tags were read and placed. Shown on the review page.</summary>
@@ -176,6 +186,16 @@ namespace FlowTrace.Core.Model
         public int Unmatched { get; set; }
         public int Conflicts { get; set; }
         public double MatchRate { get; set; }
+
+        /// <summary>Runs whose system was read from a tag's text ("600x400 SAD", "DN150 CHWS").</summary>
+        public int SystemsFromTag { get; set; }
+
+        /// <summary>Candidate runs (layer with no rule) left out because their tag did not name a system.</summary>
+        public int DroppedCandidates { get; set; }
+
+        /// <summary>Layers whose system was detected (name guess or a tag naming a system).</summary>
+        public List<PreviewLayerSummary> DetectedLayers { get; set; } = new List<PreviewLayerSummary>();
+
         public List<string> Notes { get; set; } = new List<string>();
 
         public bool HasSource

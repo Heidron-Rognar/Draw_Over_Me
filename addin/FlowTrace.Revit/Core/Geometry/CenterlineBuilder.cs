@@ -55,6 +55,7 @@ namespace FlowTrace.Core.Geometry
         public int CurveIndex { get; set; }
         public bool ClosedLoop { get; set; }
         public string FixedSize { get; set; }
+        public List<string> Flags { get; set; } = new List<string>();
 
         public double LengthFeet
         {
@@ -84,7 +85,17 @@ namespace FlowTrace.Core.Geometry
     /// </summary>
     public static class CenterlineBuilder
     {
+        /// <summary>
+        /// Curves -> edges. Layers matched by a rule are traced as configured; layers the rules do
+        /// not cover are guessed from their name (flagged 'system guessed') or traced as candidates
+        /// for size tags that name a system ('system candidate'). An ignored layer is never traced.
+        /// </summary>
         public static List<Edge> BuildEdges(IList<CadCurve> curves, LayerMatcher matcher, FlowTraceConfig config)
+        {
+            return BuildEdges(curves, matcher, config, null);
+        }
+
+        public static List<Edge> BuildEdges(IList<CadCurve> curves, LayerMatcher matcher, FlowTraceConfig config, IDictionary<string, LayerHint> hints)
         {
             List<Edge> edges = new List<Edge>();
             if (curves == null)
@@ -95,13 +106,37 @@ namespace FlowTrace.Core.Geometry
             {
                 matcher = new LayerMatcher(config);
             }
+            bool guessNames = config != null && config.Detection != null
+                && config.Detection.Enabled && config.Detection.GuessLayersFromName;
 
             for (int i = 0; i < curves.Count; i++)
             {
                 CadCurve curve = curves[i];
                 bool closed = curve.IsClosed;
                 LayerMatch match = matcher.Match(curve.Layer);
-                if (match.Ignored || !TraceSystems.IsTraceable(match.System))
+                TraceSystem system = match.System;
+                string addedFlag = null;
+                if (!match.Ignored && !TraceSystems.IsTraceable(system))
+                {
+                    LayerHint hint;
+                    if (hints != null && hints.TryGetValue(curve.Layer ?? "", out hint) && TraceSystems.IsTraceable(hint.System))
+                    {
+                        // Only a candidate: the tag pass decides each run. No system is assumed yet,
+                        // but the run is traced so the tag that names the system has something to land on.
+                        system = hint.System;
+                        addedFlag = SegmentFlags.SystemHinted;
+                    }
+                    else if (guessNames)
+                    {
+                        TraceSystem guess;
+                        if (SystemDetector.TryFromLayerName(curve.Layer, out guess) && TraceSystems.IsTraceable(guess))
+                        {
+                            system = guess;
+                            addedFlag = SegmentFlags.SystemGuessed;
+                        }
+                    }
+                }
+                if (match.Ignored || !TraceSystems.IsTraceable(system))
                 {
                     continue;
                 }
@@ -114,16 +149,21 @@ namespace FlowTrace.Core.Geometry
                     {
                         continue;
                     }
-                    edges.Add(new Edge
+                    Edge edge = new Edge
                     {
                         A = a,
                         B = b,
                         Layer = curve.Layer,
-                        System = match.System,
+                        System = system,
                         CurveIndex = i,
                         ClosedLoop = closed,
                         FixedSize = match.FixedSize
-                    });
+                    };
+                    if (addedFlag != null)
+                    {
+                        edge.Flags.Add(addedFlag);
+                    }
+                    edges.Add(edge);
                 }
             }
             return edges;
@@ -200,6 +240,7 @@ namespace FlowTrace.Core.Geometry
                         lonely.Confidence = Math.Min(lonely.Confidence, 0.35);
                         lonely.AddFlag(SegmentFlags.NoMatingEdge);
                         lonely.AddFlag(SegmentFlags.LowConfidence);
+                        CopyEdgeFlags(lonely, layerEdges[i]);
                         runs.Add(lonely);
                         used.Add(i);
                         totalUnpaired++;
@@ -212,6 +253,7 @@ namespace FlowTrace.Core.Geometry
                         RawRun fallback = CreateSingleLineRun(layerEdges[i], config);
                         fallback.Confidence = Math.Min(fallback.Confidence, 0.4);
                         fallback.AddFlag(SegmentFlags.NoMatingEdge);
+                        CopyEdgeFlags(fallback, layerEdges[i]);
                         runs.Add(fallback);
                     }
                     else
@@ -367,8 +409,21 @@ namespace FlowTrace.Core.Geometry
             run.SizeText = "paired edges";
             run.SizeSource = SizeSources.Geometry;
 
+            CopyEdgeFlags(run, a);
             ApplySize(run, string.IsNullOrEmpty(a.FixedSize) ? b.FixedSize : a.FixedSize, roundedWidth);
             return run;
+        }
+
+        private static void CopyEdgeFlags(RawRun run, Edge edge)
+        {
+            if (run == null || edge == null || edge.Flags == null)
+            {
+                return;
+            }
+            foreach (string flag in edge.Flags)
+            {
+                run.AddFlag(flag);
+            }
         }
 
         private static RawRun CreateSingleLineRun(Edge edge, FlowTraceConfig config)
@@ -386,6 +441,7 @@ namespace FlowTrace.Core.Geometry
             {
                 run.AddFlag("closed outline");
             }
+            CopyEdgeFlags(run, edge);
             ApplySize(run, edge.FixedSize, null);
             return run;
         }

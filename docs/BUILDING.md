@@ -58,8 +58,8 @@ dist/Revit2024/FlowTrace.Revit.dll        staging folder (used by update.cmd --s
 dist/Revit2024/ACadSharp.dll              DWG reader (size tags read straight from the .dwg)
 dist/Revit2024/System.Text.Json.dll       net48 dependency (plus System.Memory on net48)
 dist/Revit2024/THIRD-PARTY-NOTICES-ACadSharp.txt  ACadSharp MIT licence
-dist/FlowTrace-Revit2024-0.4.0.zip        release asset
-dist/FlowTrace-Revit2024-0.4.0.zip.sha256 hash, verified by update.cmd
+dist/FlowTrace-Revit2024-0.5.0.zip        release asset
+dist/FlowTrace-Revit2024-0.5.0.zip.sha256 hash, verified by update.cmd
 ```
 
 `ACadSharp` comes from NuGet (pinned in `addin/FlowTrace.Revit/FlowTrace.Revit.csproj`), so a machine

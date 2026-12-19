@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -23,6 +23,7 @@ namespace FlowTrace.Core.Config
         public PolicyOptions Policies { get; set; } = new PolicyOptions();
         public OutputOptions Output { get; set; } = new OutputOptions();
         public UpdateOptions Update { get; set; } = new UpdateOptions();
+        public DetectionOptions Detection { get; set; } = new DetectionOptions();
 
         public void Normalize()
         {
@@ -34,6 +35,7 @@ namespace FlowTrace.Core.Config
             if (Policies == null) Policies = new PolicyOptions();
             if (Output == null) Output = new OutputOptions();
             if (Update == null) Update = new UpdateOptions();
+            if (Detection == null) Detection = new DetectionOptions();
 
             foreach (SystemProfile profile in Systems)
             {
@@ -55,6 +57,7 @@ namespace FlowTrace.Core.Config
 
             Tolerances.Clamp();
             Tags.Clamp();
+            Detection.Clamp();
         }
 
         public SystemProfile ProfileFor(TraceSystem system)
@@ -330,6 +333,26 @@ namespace FlowTrace.Core.Config
         }
     }
 
+    public sealed class DetectionOptions
+    {
+        /// <summary>
+        /// Detect the system of layers the rules do not cover: from the layer name, and from size
+        /// tags that name a system. Only unambiguous names are accepted, every guess is flagged and
+        /// reported, and an explicit layer rule always wins.
+        /// </summary>
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>Guess a system from the layer name (SAD / SUPPLY, RAD / RETURN, CHWS, ...).</summary>
+        public bool GuessLayersFromName { get; set; } = true;
+
+        /// <summary>Let a size tag's text ("600x400 SAD", "DN150 CHWS") set the system of the run it lands on.</summary>
+        public bool UseTagText { get; set; } = true;
+
+        public void Clamp()
+        {
+        }
+    }
+
     public sealed class PolicyOptions
     {
         /// <summary>skip | default-with-flag. Skip is the honest default.</summary>
@@ -389,7 +412,7 @@ namespace FlowTrace.Core.Config
 
     public static class ConfigStore
     {
-        public const int CurrentSchemaVersion = 3;
+        public const int CurrentSchemaVersion = 4;
         public const string ProjectConfigFileName = "flowtrace.config.json";
 
         public static string UserConfigPath
@@ -492,6 +515,7 @@ namespace FlowTrace.Core.Config
         {
             // v1 -> v2: paired-edge tolerances + policy block were introduced.
             // v2 -> v3: size tags (Tags block). Defaults fill both in, so no data moves.
+            // v3 -> v4: system detection (Detection block). Defaults fill it in, so no data moves.
             config.SchemaVersion = CurrentSchemaVersion;
         }
 

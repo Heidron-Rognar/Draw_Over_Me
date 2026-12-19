@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using FlowTrace.Core.Geometry;
@@ -200,6 +200,9 @@ namespace FlowTrace.Core.Model
         public const string NoMatingEdge = "no mating edge";
         public const string SizeUnknown = "size unknown";
         public const string LayerUnmapped = "layer unmapped";
+        public const string SystemGuessed = "system guessed";
+        public const string SystemFromTag = "system from tag";
+        public const string SystemHinted = "system candidate";
         public const string LowConfidence = "low confidence";
         public const string CadScaled = "cad instance scaled";
         public const string NearDuplicate = "near duplicate";

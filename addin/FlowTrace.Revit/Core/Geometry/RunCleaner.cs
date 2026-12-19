@@ -265,6 +265,8 @@ namespace FlowTrace.Core.Geometry
             {
                 merged.AddFlag(flag);
             }
+            // Conflicting system provenance on a merged run: keep "guessed"/"candidate" honest.
+            ReconcileSystemFlags(merged);
             return new SnappedRun { Run = merged, NodeA = head.NodeA, NodeB = next.NodeA == head.NodeB ? next.NodeB : next.NodeA };
         }
 
@@ -278,7 +280,35 @@ namespace FlowTrace.Core.Geometry
             {
                 merged.AddFlag(flag);
             }
+            ReconcileSystemFlags(merged);
             return new SnappedRun { Run = merged, NodeA = next.NodeB == head.NodeA ? next.NodeA : next.NodeB, NodeB = head.NodeB };
+        }
+
+        /// <summary>Remove the weaker provenance flag when a merged run carries both.</summary>
+        private static void ReconcileSystemFlags(RawRun run)
+        {
+            if (run == null || run.Flags == null)
+            {
+                return;
+            }
+            bool tag = false;
+            bool guessed = false;
+            bool hinted = false;
+            foreach (string flag in run.Flags)
+            {
+                if (flag == SegmentFlags.SystemFromTag) tag = true;
+                else if (flag == SegmentFlags.SystemGuessed) guessed = true;
+                else if (flag == SegmentFlags.SystemHinted) hinted = true;
+            }
+            if (tag)
+            {
+                run.Flags.Remove(SegmentFlags.SystemGuessed);
+                run.Flags.Remove(SegmentFlags.SystemHinted);
+            }
+            else if (guessed)
+            {
+                run.Flags.Remove(SegmentFlags.SystemHinted);
+            }
         }
 
         private static RawRun CopyForMerge(RawRun run)

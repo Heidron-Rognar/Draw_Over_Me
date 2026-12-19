@@ -649,6 +649,14 @@ export default function App() {
             <span className="text-emerald-300/80">{counts.approved} approved</span>
             <span>{counts.excluded} excluded</span>
             {counts.unmappedLayers > 0 && <span className="text-amber-300/90">{counts.unmappedLayers} unmapped layers</span>}
+            {(preview?.layers ?? []).some((layer) => layer.detected) && (
+              <span
+                className="text-amber-300/90"
+                title="Layers the rules do not cover whose system was detected from the layer name or a size tag naming a system. A layer rule always wins."
+              >
+                {(preview?.layers ?? []).filter((layer) => layer.detected).length} detected
+              </span>
+            )}
           </>
         )}
         <span className="ml-auto flex items-center gap-2">
@@ -660,6 +668,7 @@ export default function App() {
               } ambiguous, ${preview.tags.conflicts ?? 0} conflict(s)`}
             >
               tags {preview.tags.applied ?? 0}/{preview.tags.labelsWithSize ?? 0}
+              {(preview.tags.systemsFromTag ?? 0) > 0 && ` · systems ${preview.tags.systemsFromTag}`}
             </span>
           )}
           {preview?.settings?.mode && <Badge tone="slate">mode: {preview.settings.mode}</Badge>}

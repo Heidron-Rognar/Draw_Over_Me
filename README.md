@@ -50,7 +50,10 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 
 1. **Scan CAD** — pick the level/view where the DWG sits, read every curve.
 2. **Layer mapping** — map each CAD layer to a system (`duct-supply`, `chw-return`, …) or `ignore`.
-   Unmapped layers are reported, never guessed silently.
+   Layers the rules do not cover are still detected where the name is unambiguous (`M-HVAC-SAD`,
+   `H-P-CHW-R`) or a size tag names a system (`600x400 SAD`, `DN150 CHWS`). Every guess is flagged
+   (`system guessed` / `system from tag`), shown with its source on the review page, and a rule you
+   set always wins — see [docs/MAPPING.md](docs/MAPPING.md).
 3. **Size tags** — the linked DWG is read directly (Revit never exposes imported CAD text, so FlowTrace
    reads the drawing file itself; a DXF or `Text,X,Y` CSV also works). Duct and pipe sizes come from
    the drawing's own tags; a tag beats a layer rule, and a tag that cannot be placed unambiguously is
@@ -81,7 +84,8 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 | Runs | Single-line centre-line layers **or** paired-edge ducts. The mode is detected per layer (`auto`) or forced in config. |
 | Cleaning | Endpoint snapping, collinear merging, duplicate removal, minimum length, per-system dedupe. |
 | Sizes | From the drawing's **size tags** first (`600x400`, `DN150`, `Ø200`), then `layer rule size`, then the layer name, then the paired-edge width. Every run records where its size came from (`sizeSource`). Unknown sizes are flagged, and by default **not built**. |
-| Tags | Read straight from the linked DWG (or a DXF / `Text,X,Y` CSV of the same drawing), joined to the traced runs by position using the CAD link's transform. Ambiguous, far-away and shape-mismatched tags are reported, never applied. |
+| Tags | Read straight from the linked DWG (or a DXF / `Text,X,Y` CSV of the same drawing), joined to the traced runs by position using the CAD link's transform. Ambiguous, far-away and shape-mismatched tags are reported, never applied. A tag that names a system (`600x400 SAD`, `DN150 CHWS`) also sets the run's system — flagged `system from tag`. |
+| Systems | Ordered layer rules first; then, for unmapped layers only, an unambiguous layer name or a size tag naming a system. Ambiguous names stay unmapped; every guess is flagged and a rule always wins. |
 | Levels | Level of the CAD import, else nearest level below, else the lowest level; can be forced by name. Elevation = level + per-system offset. |
 | Build | `Duct.Create` / `Pipe.Create` with types and system types that already exist in the project. Sizes applied by parameter name. |
 | Traceability | Every created element carries its CAD `SourceId` in extensible storage + comments, so re-runs skip duplicates and quantities reconcile. |

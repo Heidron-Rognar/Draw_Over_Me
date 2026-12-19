@@ -37,7 +37,8 @@ namespace FlowTrace.Core
                     ProfileName = config.ProfileName ?? "",
                     SizeTagsEnabled = config.Tags != null && config.Tags.Enabled,
                     TagSource = config.Tags == null ? "" : (config.Tags.SourceFile ?? ""),
-                    TagAlignment = config.Tags == null ? "" : (config.Tags.Alignment ?? "")
+                    TagAlignment = config.Tags == null ? "" : (config.Tags.Alignment ?? ""),
+                    SystemDetectionEnabled = config.Detection == null || config.Detection.Enabled
                 }
             };
 
@@ -91,6 +92,7 @@ namespace FlowTrace.Core
                     SizeText = segment.SizeText ?? "",
                     SizeSource = segment.SizeSource ?? "",
                     Confidence = Math.Round(segment.Confidence, 2),
+                    SystemSource = SystemSources.Of(segment),
                     Flags = new List<string>(segment.Flags),
                     State = segment.State,
                     ElementId = segment.ElementIdText,
@@ -145,6 +147,8 @@ namespace FlowTrace.Core
             }
 
             int unmappedLayers = 0;
+            int guessedLayers = 0;
+            List<PreviewLayerSummary> detectedLayers = new List<PreviewLayerSummary>();
             foreach (LayerStat layer in outcome.Layers ?? new List<LayerStat>())
             {
                 bool mapped = TraceSystems.IsTraceable(TraceSystems.Parse(layer.System));
@@ -152,7 +156,12 @@ namespace FlowTrace.Core
                 {
                     unmappedLayers++;
                 }
-                preview.Layers.Add(new PreviewLayerSummary
+                bool detected = layer.MatchedBy == SystemDetector.GuessedMatchedBy || layer.MatchedBy == SystemDetector.TagMatchedBy;
+                if (detected)
+                {
+                    guessedLayers++;
+                }
+                PreviewLayerSummary summary = new PreviewLayerSummary
                 {
                     Name = layer.Name,
                     Curves = layer.Curves,
@@ -160,8 +169,14 @@ namespace FlowTrace.Core
                     System = layer.System,
                     MatchedBy = layer.MatchedBy,
                     Confidence = Math.Round(layer.Confidence, 2),
-                    Ignored = layer.Ignored
-                });
+                    Ignored = layer.Ignored,
+                    Detected = detected
+                };
+                preview.Layers.Add(summary);
+                if (detected)
+                {
+                    detectedLayers.Add(summary);
+                }
             }
 
             preview.Counts = new PreviewCounts
@@ -188,6 +203,10 @@ namespace FlowTrace.Core
             {
                 preview.Notes.Add(unmappedLayers + " layer(s) are not mapped to a system yet. Map them and re-run the preview.");
             }
+            if (guessedLayers > 0)
+            {
+                preview.Notes.Add(guessedLayers + " layer(s) were detected without a rule (name guess or a size tag naming a system) and are flagged. Check the mapping window; a rule always wins.");
+            }
             if (outcome.Tags != null)
             {
                 preview.Tags = new PreviewTagInfo
@@ -203,9 +222,20 @@ namespace FlowTrace.Core
                     Unmatched = outcome.Tags.Unmatched,
                     Conflicts = outcome.Tags.Conflicts,
                     MatchRate = Math.Round(outcome.Tags.MatchRate, 3),
+                    SystemsFromTag = outcome.Tags.SystemsFromTag,
+                    DroppedCandidates = outcome.Tags.DroppedCandidates,
+                    DetectedLayers = detectedLayers,
                     Notes = new List<string>(outcome.Tags.Notes ?? new List<string>())
                 };
                 preview.Notes.Add(outcome.Tags.Describe());
+                if (outcome.Tags.SystemsFromTag > 0)
+                {
+                    preview.Notes.Add(outcome.Tags.SystemsFromTag + " run(s) got their system from a size tag that names it; flagged 'system from tag'.");
+                }
+                if (outcome.Tags.DroppedCandidates > 0)
+                {
+                    preview.Notes.Add(outcome.Tags.DroppedCandidates + " run(s) on a layer with no rule were left out: the tag beside them did not name a system (e.g. '600x400 SAD'). Map the layer to include them.");
+                }
             }
 
             preview.Notes.AddRange(outcome.Notes);

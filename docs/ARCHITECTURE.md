@@ -52,6 +52,24 @@ A-ANNO-TEXT   -> ignore
 The mapping window writes the layers you actually mapped back as `exact` rules at the top of the list,
 keeping the generic wildcards underneath as a safety net for drawings you have not seen yet.
 
+### Detection for layers no rule covers (`Core/Cad/SystemDetector.cs`)
+
+After the rules, two conservative sources can still name a system, and every guess is flagged:
+
+* **Layer name** — `SAD`/`S/A`, `RAD`/`R/A`, `EAD`/`E/A`, `CHWS`, `CHWR`, glued forms (`CHWSUP`,
+  `DUCT-RET`), and `SUPPLY`/`RETURN`/`EXHAUST`/`SUP`/`RET`/`EXH` only beside a duct word (`DUCT`,
+  `HVAC`, `MECH`, `AIR`, `H-V`). A lone `S`/`R` counts only after `CHW`. Ambiguous names return
+  nothing. Guessed runs carry `system guessed`.
+* **Size tag text** — a tag such as `600x400 SAD` or `DN150 CHWS` names its run's system
+  (`system from tag`). Layers with no rule that have such a tag on them are traced as candidates
+  (`TagPipeline.HintLayers` → `CenterlineBuilder.BuildEdges`); `TagMatcher` settles each run from its
+  tag, and `SystemDetector.FinalizeAfterTags` drops candidates no tag resolved, applies the resolved
+  system's elevation and rebuilds `SourceId`.
+
+An explicit rule always wins: a tag only sets the size on a rule-mapped layer. Config block:
+`detection { enabled, guessLayersFromName, useTagText }` (schema 4). The preview reports
+`systemSource` per run and `tags.systemsFromTag` / `tags.detectedLayers`.
+
 ## 4. Centre lines (`Core/Geometry/CenterlineBuilder.cs`)
 
 Two drawing conventions are supported:
@@ -165,7 +183,7 @@ names in `SizeSetter` or rename the project parameters; a failure is reported as
 
 ```jsonc
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "generator": "FlowTrace 0.2.0",
   "generatedUtc": "2026-12-19T09:12:00Z",
   "units": "mm",
@@ -182,7 +200,7 @@ names in `SizeSetter` or rename the project parameters; a failure is reported as
       "x1": 3000, "y1": 9000, "x2": 18000, "y2": 9000, "zMm": 3200,
       "lengthMm": 15000, "sizeLabel": "900x500", "widthMm": 900, "heightMm": 500,
       "sizeSource": "tag", "sizeText": "900x500",
-      "confidence": 0.9, "flags": [], "state": "pending"
+      "confidence": 0.9, "systemSource": "tag", "flags": [], "state": "pending"
     }
   ],
   "exclusions": [ { "layer": "S-COLS-STRUCT", "reason": "closed outline", "lengthMm": 0 } ],

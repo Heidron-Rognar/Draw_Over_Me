@@ -22,6 +22,9 @@ namespace FlowTrace.Core
 
         /// <summary>Result of the size-tag pass, when tags are enabled.</summary>
         public FlowTrace.Core.Tags.TagMatchSummary Tags { get; set; }
+
+        /// <summary>Layers traced by guessing their system from the name or from a tag's text.</summary>
+        public List<LayerStat> Detected { get; set; } = new List<LayerStat>();
         public double LevelElevationMm { get; set; }
         public int EdgeCount { get; set; }
 
@@ -65,6 +68,16 @@ namespace FlowTrace.Core
     {
         public static TraceOutcome Run(Document doc, ScanResult scan, FlowTraceConfig config)
         {
+            return Run(doc, scan, config, null);
+        }
+
+        /// <summary>
+        /// Traces the scan. <paramref name="layerHints"/> are layers the rules do not cover that a
+        /// size tag naming a system was found on: their runs are traced as candidates and the tag
+        /// pass settles their system (see SystemDetector.HintLayers).
+        /// </summary>
+        public static TraceOutcome Run(Document doc, ScanResult scan, FlowTraceConfig config, IDictionary<string, LayerHint> layerHints)
+        {
             if (scan == null)
             {
                 throw new ArgumentNullException("scan");
@@ -78,7 +91,7 @@ namespace FlowTrace.Core
             TraceOutcome outcome = new TraceOutcome();
             LayerMatcher matcher = new LayerMatcher(config);
 
-            List<Edge> edges = CenterlineBuilder.BuildEdges(scan.Curves, matcher, config);
+            List<Edge> edges = CenterlineBuilder.BuildEdges(scan.Curves, matcher, config, layerHints);
             outcome.EdgeCount = edges.Count;
 
             if (edges.Count == 0)
@@ -98,7 +111,8 @@ namespace FlowTrace.Core
 
             ApplyLevels(doc, scan, config, outcome);
             ApplyPolicies(doc, config, outcome);
-            outcome.Layers = MergeLayerStats(scan.Layers, outcome.Segments);
+            outcome.Layers = SystemDetector.MergeLayerStats(scan.Layers, outcome.Segments);
+            outcome.Detected = CollectDetected(outcome.Layers);
 
             if (pairing.PairedModeUsed)
             {
@@ -156,6 +170,23 @@ namespace FlowTrace.Core
                     exclusion.SourceId = BuildExclusionId(exclusion);
                 }
             }
+        }
+
+        private static List<LayerStat> CollectDetected(List<LayerStat> layers)
+        {
+            List<LayerStat> detected = new List<LayerStat>();
+            if (layers == null)
+            {
+                return detected;
+            }
+            foreach (LayerStat stat in layers)
+            {
+                if (stat != null && (stat.MatchedBy == SystemDetector.GuessedMatchedBy || stat.MatchedBy == SystemDetector.TagMatchedBy))
+                {
+                    detected.Add(stat);
+                }
+            }
+            return detected;
         }
 
         private static void ApplyPolicies(Document doc, FlowTraceConfig config, TraceOutcome outcome)
@@ -245,27 +276,6 @@ namespace FlowTrace.Core
             segment.SizeSource = SizeSources.Geometry;
             segment.AddFlag(SegmentFlags.SizeFromAspect);
             return true;
-        }
-
-        private static List<LayerStat> MergeLayerStats(List<LayerStat> scanLayers, List<CadSegment> segments)
-        {
-            if (scanLayers == null)
-            {
-                return new List<LayerStat>();
-            }
-            Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (CadSegment segment in segments)
-            {
-                int current;
-                counts.TryGetValue(segment.Layer, out current);
-                counts[segment.Layer] = current + 1;
-            }
-            foreach (LayerStat stat in scanLayers)
-            {
-                int count;
-                stat.SegmentsProduced = counts.TryGetValue(stat.Name, out count) ? count : 0;
-            }
-            return scanLayers;
         }
 
         private static string BuildExclusionId(TraceExclusion exclusion)

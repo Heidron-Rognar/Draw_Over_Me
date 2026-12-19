@@ -148,6 +148,25 @@ namespace FlowTrace.Commands
                     System.IO.Path.GetFileName(preview.Tags.SourceFile)));
             }
 
+            int detectedLayers = 0;
+            if (preview.Layers != null)
+            {
+                foreach (PreviewLayerSummary layer in preview.Layers)
+                {
+                    if (layer.Detected)
+                    {
+                        detectedLayers++;
+                    }
+                }
+            }
+            if (detectedLayers > 0 || (preview.Tags != null && preview.Tags.SystemsFromTag > 0))
+            {
+                content.AppendLine();
+                content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "Systems detected without a rule: {0} layer(s) guessed from their name, {1} run(s) from a tag's text (flagged).",
+                    detectedLayers, preview.Tags == null ? 0 : preview.Tags.SystemsFromTag));
+            }
+
             if (preview.Notes.Count > 0)
             {
                 content.AppendLine();

@@ -153,11 +153,19 @@ namespace FlowTrace.Core
                 throw new InvalidOperationException("Nothing to trace: " + string.Join(" ", scan.Warnings));
             }
 
-            TraceOutcome trace = TraceEngine.Run(doc, scan, config);
+            // Layers the rules do not cover that a size tag naming a system sits on are traced as
+            // candidates, so the tag pass can settle each run's system (see SystemDetector).
+            Dictionary<string, LayerHint> hints = TagPipeline.HintLayers(config, scan);
+            TraceOutcome trace = TraceEngine.Run(doc, scan, config, hints);
 
             // Sizes come from the drawing's tags; Revit cannot hand us that text, so the tag file is
             // read separately and joined by position before the preview is built.
             TagMatchSummary tags = TagPipeline.Apply(config, scan, trace);
+            if (tags == null)
+            {
+                // Tags switched off: make sure no candidate layer left behind a run.
+                SystemDetector.FinalizeAfterTags(trace, config);
+            }
             PreviewModel preview = PreviewBuilder.Build(doc, scan, trace, config, Session.ConfigInfo == null ? null : Session.ConfigInfo.SourcePath);
             Session.Trace = trace;
             Session.Preview = preview;

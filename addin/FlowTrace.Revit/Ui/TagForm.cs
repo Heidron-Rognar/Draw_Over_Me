@@ -382,7 +382,8 @@ namespace FlowTrace.Ui
                     trial.Tags.SourceFile = "";
                 }
 
-                TraceOutcome trace = TraceEngine.Run(_doc, _scan, trial);
+                Dictionary<string, LayerHint> hints = TagPipeline.HintLayers(trial, _scan);
+                TraceOutcome trace = TraceEngine.Run(_doc, _scan, trial, hints);
                 TagMatchSummary summary = TagPipeline.Apply(trial, _scan, trace);
 
                 StringBuilder text = new StringBuilder();
@@ -433,6 +434,12 @@ namespace FlowTrace.Ui
                 text.AppendLine();
                 text.AppendLine(string.Format(CultureInfo.InvariantCulture,
                     "After the tags: {0} run(s) have a size, {1} stay flagged as unknown.", withSize, withoutSize));
+                if (summary != null && summary.SystemsFromTag > 0)
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Systems from tag text: {0} run(s) - a tag naming a system (e.g. '600x400 SAD') set it.",
+                        summary.SystemsFromTag));
+                }
 
                 _result.Text = text.ToString();
                 _status.Text = summary == null || !summary.HasSource

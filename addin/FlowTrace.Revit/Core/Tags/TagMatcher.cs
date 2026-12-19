@@ -24,6 +24,12 @@ namespace FlowTrace.Core.Tags
         public int OutsideDrawing { get; set; }
         public int Unmatched { get; set; }
 
+        /// <summary>Runs whose system was read from the tag's own text ("600x400 SAD", "DN150 CHWS").</summary>
+        public int SystemsFromTag { get; set; }
+
+        /// <summary>Candidate runs (layer with no rule) left out because their tag did not name a system.</summary>
+        public int DroppedCandidates { get; set; }
+
         public List<string> Notes { get; set; } = new List<string>();
 
         public bool HasSource
@@ -202,7 +208,7 @@ namespace FlowTrace.Core.Tags
                 summary.Notes.Add("Tags placed with the '" + bestMode + "' alignment.");
             }
 
-            Apply(segments, best, options, maxDistance, maxLeader, summary);
+            Apply(segments, best, options, config, maxDistance, maxLeader, summary);
             return summary;
         }
 
@@ -210,6 +216,7 @@ namespace FlowTrace.Core.Tags
             IList<CadSegment> segments,
             List<Hit> hits,
             TagsOptions options,
+            FlowTraceConfig config,
             double maxDistance,
             double maxLeader,
             TagMatchSummary summary)
@@ -249,6 +256,17 @@ namespace FlowTrace.Core.Tags
 
                 if (used.Contains(segment))
                 {
+                    continue;
+                }
+
+                // A tag that names a system ("600x400 SAD", "DN150 CHWS") settles the system of a
+                // run that was only guessed or traced as a candidate. An explicit layer rule still wins.
+                ApplySystemFromTag(segment, hit.Candidate.Label.Text, config, summary);
+                if (segment.HasFlag(SegmentFlags.SystemHinted) && !segment.HasFlag(SegmentFlags.SystemFromTag))
+                {
+                    // A candidate layer (no rule, no name guess) whose tag does not name a system:
+                    // the run stays unresolved and is dropped after this pass; leave the tag unused.
+                    summary.DroppedCandidates++;
                     continue;
                 }
 
@@ -336,6 +354,58 @@ namespace FlowTrace.Core.Tags
                     summary.Notes.Add(stillUnknown + " run(s) still have no size and stay flagged.");
                 }
             }
+        }
+
+        private static void ApplySystemFromTag(CadSegment segment, string text, FlowTraceConfig config, TagMatchSummary summary)
+        {
+            if (segment == null || string.IsNullOrWhiteSpace(text) || config == null || config.Detection == null
+                || !config.Detection.Enabled || !config.Detection.UseTagText)
+            {
+                return;
+            }
+
+            TraceSystem fromTag;
+            if (!SystemDetector.TryFromTagText(text, out fromTag) || !TraceSystems.IsTraceable(fromTag))
+            {
+                return;
+            }
+
+            bool hinted = segment.HasFlag(SegmentFlags.SystemHinted);
+            bool guessed = segment.HasFlag(SegmentFlags.SystemGuessed);
+            if (!hinted && !guessed)
+            {
+                // The layer had an explicit rule: the draughtsman's layer wins over a tag's wording.
+                return;
+            }
+
+            if (!hinted && segment.System == fromTag)
+            {
+                // The tag agrees with the layer-name guess: the system is now backed by evidence.
+                RemoveFlag(segment, SegmentFlags.SystemGuessed);
+                segment.AddFlag(SegmentFlags.SystemFromTag);
+                summary.SystemsFromTag++;
+                return;
+            }
+
+            if (!hinted)
+            {
+                summary.Notes.Add("Tag '" + text + "' names " + TraceSystems.DisplayName(fromTag)
+                    + " on a layer guessed as " + TraceSystems.DisplayName(segment.System) + "; using the tag.");
+            }
+
+            if (segment.System != fromTag)
+            {
+                segment.System = fromTag;
+            }
+            RemoveFlag(segment, SegmentFlags.SystemHinted);
+            RemoveFlag(segment, SegmentFlags.SystemGuessed);
+            RemoveFlag(segment, SegmentFlags.LayerUnmapped);
+            segment.AddFlag(SegmentFlags.SystemFromTag);
+            if (segment.State == SegmentStates.Excluded)
+            {
+                segment.State = SegmentStates.Pending;
+            }
+            summary.SystemsFromTag++;
         }
 
         /// <summary>True when the two runs are continuations of each other (shared endpoint, same system).</summary>

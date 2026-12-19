@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace FlowTrace.Core.Model
@@ -146,6 +146,44 @@ namespace FlowTrace.Core.Model
         public static bool IsSupplyLike(TraceSystem system)
         {
             return system == TraceSystem.DuctSupply || system == TraceSystem.ChwSupply;
+        }
+    }
+
+    /// <summary>Where a run's system came from. Shown in the review page next to the system.</summary>
+    public static class SystemSources
+    {
+        public const string None = "none";
+        public const string Rule = "rule";
+        public const string Guess = "guess";
+        public const string Tag = "tag";
+
+        public static string Describe(string source)
+        {
+            switch (source)
+            {
+                case Rule: return "layer rule";
+                case Guess: return "layer name guess";
+                case Tag: return "tag text";
+                default: return "not set";
+            }
+        }
+
+        /// <summary>Where a traced run's system came from, read from its flags.</summary>
+        public static string Of(CadSegment segment)
+        {
+            if (segment == null || !TraceSystems.IsTraceable(segment.System))
+            {
+                return None;
+            }
+            if (segment.HasFlag(SegmentFlags.SystemFromTag))
+            {
+                return Tag;
+            }
+            if (segment.HasFlag(SegmentFlags.SystemGuessed))
+            {
+                return Guess;
+            }
+            return Rule;
         }
     }
 }

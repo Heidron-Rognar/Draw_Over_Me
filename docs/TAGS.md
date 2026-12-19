@@ -54,6 +54,19 @@ Skipped:   4 ambiguous, 9 unmatched, 2 conflict(s)
 
 Nothing is saved until you press *Save and preview*, and nothing is written to the model until **Build**.
 
+## A tag can also name the system
+
+A tag whose text names a system — `600x400 SAD`, `DN150 CHWS`, `600W x 400H SUPPLY`, `300x300 EXHAUST`
+— sets the system of the run it lands on, flagged **`system from tag`**. That is how a run on a layer
+with no rule at all gets traced: such a layer is a *candidate* while tags are matched, and a candidate
+run that no tag lands on is dropped again.
+
+* On a layer an explicit rule mapped, the tag only sets the **size** — the rule keeps the system.
+* If the tag disagrees with a layer-name guess (`system guessed`), the tag wins and the preview note
+  says so.
+* `detection.useTagText` (schema 4, default on) turns the system part off; `detection.enabled` is the
+  master switch. See [docs/MAPPING.md](MAPPING.md).
+
 ## Placement
 
 Tag coordinates are raw drawing coordinates; the traced runs are in project coordinates. Three ways to

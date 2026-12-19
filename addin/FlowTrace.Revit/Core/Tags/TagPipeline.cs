@@ -16,13 +16,49 @@ namespace FlowTrace.Core
     {
         public const string SummaryFileName = "tags.json";
 
+        /// <summary>
+        /// Layers the rules do not cover that have a size tag naming a system lying next to their
+        /// curves. Empty when tags or detection are off, or when there is nothing to read.
+        /// Only a hint: the trace uses it to include the layer, the tag pass decides each run.
+        /// </summary>
+        public static Dictionary<string, LayerHint> HintLayers(FlowTraceConfig config, ScanResult scan)
+        {
+            Dictionary<string, LayerHint> empty = new Dictionary<string, LayerHint>(StringComparer.OrdinalIgnoreCase);
+            if (config == null || config.Tags == null || !config.Tags.Enabled
+                || config.Detection == null || !config.Detection.Enabled
+                || scan == null || scan.Curves == null || scan.Curves.Count == 0)
+            {
+                return empty;
+            }
+
+            try
+            {
+                LabelSourceResult source = LabelSource.Resolve(config, scan);
+                if (!source.Found)
+                {
+                    return empty;
+                }
+                LabelSet labels = LabelReader.Read(source.Path, config.Tags);
+                if (labels == null || labels.Items == null || labels.Items.Count == 0)
+                {
+                    return empty;
+                }
+                CadImportInfo import = PickImport(scan, source.Path);
+                return SystemDetector.HintLayers(scan, labels, import, config, new LayerMatcher(config));
+            }
+            catch (Exception)
+            {
+                return empty;
+            }
+        }
+
         public static TagMatchSummary Apply(FlowTraceConfig config, ScanResult scan, TraceOutcome outcome)
         {
-            if (config == null || config.Tags == null || !config.Tags.Enabled)
+            if (outcome == null)
             {
                 return null;
             }
-            if (outcome == null)
+            if (config == null || config.Tags == null || !config.Tags.Enabled)
             {
                 return null;
             }
@@ -34,6 +70,7 @@ namespace FlowTrace.Core
                 summary.SourceFile = "";
                 summary.Notes.Add(source.Note);
                 outcome.Tags = summary;
+                SystemDetector.FinalizeAfterTags(outcome, config);
                 return summary;
             }
 
@@ -53,6 +90,7 @@ namespace FlowTrace.Core
             {
                 summary.Notes.Add("Reading the tag file failed: " + ex.Message);
                 outcome.Tags = summary;
+                SystemDetector.FinalizeAfterTags(outcome, config);
                 return summary;
             }
 
@@ -74,12 +112,18 @@ namespace FlowTrace.Core
             matched.Notes.InsertRange(0, summary.Notes);
 
             outcome.Tags = matched;
+
+            // Tags may have settled the system of a guessed or candidate layer: drop candidates no
+            // tag resolved, move the resolved runs to their system's elevation, refresh the layers.
+            SystemDetector.FinalizeAfterTags(outcome, config);
+
             if (outcome.Notes != null)
             {
                 outcome.Notes.Add(matched.Describe());
                 foreach (string note in matched.Notes)
                 {
-                    if (note.StartsWith("Skipped tag", StringComparison.OrdinalIgnoreCase))
+                    if (note.StartsWith("Skipped tag", StringComparison.OrdinalIgnoreCase)
+                        || note.StartsWith("Tag '", StringComparison.OrdinalIgnoreCase))
                     {
                         outcome.Notes.Add(note);
                     }

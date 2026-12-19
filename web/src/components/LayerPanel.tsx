@@ -96,8 +96,11 @@ export function LayerPanel({
                   {overrides[layer.name] && <Badge tone="sky">edited</Badge>}
                 </div>
                 {layer.matchedBy && (
-                  <div className="mt-0.5 truncate text-[10px] text-slate-600" title={layer.matchedBy}>
-                    rule: {layer.matchedBy}
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-600">
+                    <span className="truncate" title={layer.matchedBy}>
+                      {layer.detected || layer.matchedBy.startsWith("guess") ? "detected:" : "rule:"} {layer.matchedBy}
+                    </span>
+                    {layer.detected && <Badge tone="amber">guessed</Badge>}
                   </div>
                 )}
               </li>

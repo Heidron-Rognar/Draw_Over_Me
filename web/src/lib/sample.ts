@@ -38,6 +38,9 @@ interface RunSpec {
   flags?: string[];
   /** tag | layer | geometry | none - the sample shows all three so the review page can be checked. */
   sizeSource?: string;
+  /** rule | guess | tag - the sample shows a name-guessed layer and a tag-named run. */
+  systemSource?: string;
+  systemFlags?: string[];
 }
 
 const SUPPLY_Y = 9000;
@@ -338,6 +341,34 @@ const RUNS: RunSpec[] = [
     confidence: 0.7,
     flags: ["low confidence"],
   },
+  // A layer the rules do not cover, guessed from its name (flagged 'system guessed').
+  {
+    system: "duct-supply",
+    layer: "M-HVAC-SAD",
+    points: [
+      [4200, 13800],
+      [4200, 18200],
+    ],
+    widthMm: 450,
+    heightMm: 300,
+    confidence: 0.86,
+    systemSource: "guess",
+    systemFlags: ["system guessed"],
+  },
+  // Traced as a candidate; the tag's own text ("450x300 RAD") settled the system.
+  {
+    system: "duct-return",
+    layer: "M-HVAC-TAGS",
+    points: [
+      [9000, 13800],
+      [9000, 18200],
+    ],
+    widthMm: 450,
+    heightMm: 300,
+    confidence: 0.86,
+    systemSource: "tag",
+    systemFlags: ["system from tag"],
+  },
 ];
 
 function hash(value: string): string {
@@ -387,6 +418,7 @@ function buildSegments(): PreviewSegment[] {
         sourceId,
         layer: run.layer,
         system: run.system,
+        systemSource: run.systemSource ?? "rule",
         level: "Level 1",
         x1,
         y1,
@@ -402,7 +434,7 @@ function buildSegments(): PreviewSegment[] {
         sizeText: widthMm && heightMm ? `${widthMm}x${heightMm}` : diameterMm ? `DN${diameterMm}` : "",
         sizeSource,
         confidence: run.confidence ?? 0.8,
-        flags: run.flags ? [...run.flags] : [],
+        flags: [...(run.flags ?? []), ...(run.systemFlags ?? [])],
         state: "pending",
       });
     }
@@ -483,6 +515,8 @@ const LAYERS = [
   { name: LAYER.chwr, system: "chw-return", matchedBy: "exact", curves: 94, segments: 0 },
   { name: LAYER.anno, system: "ignore", matchedBy: "wildcard:*A-ANNO*", curves: 421, segments: 0, ignored: true },
   { name: LAYER.cols, system: "unknown", matchedBy: "", curves: 36, segments: 0 },
+  { name: "M-HVAC-SAD", system: "duct-supply", matchedBy: "guess: layer name", confidence: 0.5, detected: true, curves: 264, segments: 0 },
+  { name: "M-HVAC-RAD", system: "duct-return", matchedBy: "guess: layer name", confidence: 0.5, detected: true, curves: 188, segments: 0 },
 ];
 
 export function buildSamplePreview(): PreviewModel {
@@ -551,6 +585,7 @@ export function buildSamplePreview(): PreviewModel {
       unmatched: 9,
       conflicts: 2,
       matchRate: 0.9,
+      systemsFromTag: 2,
       notes: [
         "Read directly from the linked DWG: M-101_HVAC_Level1.dwg",
         "Tags placed with the 'import-transform' alignment.",

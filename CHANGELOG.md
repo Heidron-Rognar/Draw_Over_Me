@@ -2,6 +2,40 @@
 
 All notable changes to FlowTrace. Version numbers match `VERSION` and the git tag.
 
+## 0.5.0 — systems detected on unmapped layers
+
+A layer the rule list does not cover is no longer always left unmapped: FlowTrace now reads the
+system from the layer name or from the size tag's own text, flags every guess, and still lets an
+explicit rule win.
+
+### Add-in (`addin/`)
+- **New `Core/Cad/SystemDetector.cs`.** A first-config schema bump (`schemaVersion` 4, `detection`
+  block) with `enabled`, `guessLayersFromName` and `useTagText` — all on by default.
+- **Layer name detection.** On a layer no rule covers, unambiguous names are read as a system:
+  `SAD` / `SA` / `S/A`, `RAD` / `RA` / `R/A`, `EAD` / `EA` / `E/A`, `CHWS` / `CWS` / `CHS`,
+  `CHWR` / `CWR` / `CHR`, the glued forms (`CHWSUP`, `DUCT-RET`), and `SUPPLY` / `RETURN` /
+  `EXHAUST` / `SUP` / `RET` / `EXH` only next to a duct word (`DUCT`, `HVAC`, `MECH`, `AIR`, `H-V`).
+  A lone `S` or `R` only counts after `CHW` (`H-P-CHW-R`). Names that could mean two things
+  (`ELEC-SUPPLY`, `M-HVAC-RETURN-SUPPLY`, bare `CHW`, `S-COLS-STRUCT`) stay unmapped.
+- **Tag text detection.** A size tag that names a system (`600x400 SAD`, `DN150 CHWS`,
+  `600W x 400H SUPPLY`) sets the system of the run it lands on — even when the layer had no rule
+  at all: such a layer is traced as a candidate, and a candidate run nothing tags is dropped again.
+  A tag that disagrees with a layer-name guess wins (`450x300 RAD` on an `M-HVAC-SAD` layer becomes
+  return duct and says so in the notes). On a layer with an explicit rule the tag only sets the size.
+- **Nothing is silent.** Guessed runs carry `system guessed`, tag-named runs `system from tag`; the
+  layer list reports `guess: layer name` / `tag text` and the preview gets `systemSource`
+  (`rule | guess | tag`), `tags.systemsFromTag`, `tags.detectedLayers` and notes for each.
+  A tag-named run is raised to the buildable confidence floor; a guessed run keeps its confidence.
+- **Mapping window:** the detection settings grew a **Detect systems on unmapped layers** switch,
+  unmapped layers with a readable name are pre-filled in amber as suggestions (`guess: layer name`),
+  and **Auto-guess unmapped** now uses the same strict detector (the old loose heuristic could
+  guess `S-COLS-STRUCT` as ducts).
+- **Review page:** the inspector shows **System from** (`layer rule` / `name guess` / `tag text`),
+  the layer panel tags detected layers, and the footer counts detected layers and tag-named systems.
+- Tag pipeline: `TagPipeline.HintLayers` and `TagPipeline.Apply`/`TraceEngine.Run` take the layer
+  hints so candidate layers are traced; `SystemDetector.FinalizeAfterTags` drops unresolved
+  candidates, moves tag-named runs to their system's elevation, and rebuilds `SourceId`.
+
 ## 0.4.0 — sizes straight from the DWG
 
 The linked drawing is now the tag source on its own: no `SAVEAS > DXF` export, no CSV export.

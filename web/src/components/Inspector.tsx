@@ -1,6 +1,6 @@
 import { Badge, Button } from "./ui";
 import { mm } from "../lib/format";
-import { sizeSourceMeta, systemMeta, type PreviewSegment, type SegmentState } from "../types";
+import { sizeSourceMeta, systemMeta, systemSourceMeta, type PreviewSegment, type SegmentState } from "../types";
 
 export interface SizePatch {
   widthMm?: number | null;
@@ -32,6 +32,8 @@ export function Inspector({ segment, state, onState, onSize, onClose }: Inspecto
 
   const meta = systemMeta(segment.system);
   const source = sizeSourceMeta(segment.sizeSource);
+  const systemSource = systemSourceMeta(segment.systemSource);
+  const systemGuessed = segment.systemSource === "guess" || segment.systemSource === "tag";
   const confidence = Math.round(segment.confidence * 100);
 
   return (
@@ -47,6 +49,11 @@ export function Inspector({ segment, state, onState, onSize, onClose }: Inspecto
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
             <span className="inline-block h-2 w-2 rounded-full" style={{ background: meta.color }} />
             {meta.label}
+            {systemGuessed && (
+              <span title={systemSource.hint}>
+                <Badge tone={systemSource.tone}>{systemSource.label}</Badge>
+              </span>
+            )}
           </div>
         </div>
         <Button variant="ghost" size="sm" onClick={onClose} title="Close">
@@ -67,6 +74,12 @@ export function Inspector({ segment, state, onState, onSize, onClose }: Inspecto
           <Field label="Level" value={segment.level || "—"} />
           <Field label="Elevation" value={mm(segment.zMm)} mono />
           <Field label="Layer" value={segment.layer} mono />
+          <div>
+            <dt className="text-[10px] uppercase tracking-wider text-slate-500">System from</dt>
+            <dd className="mt-0.5" title={systemSource.hint}>
+              <Badge tone={systemSource.tone}>{systemSource.label}</Badge>
+            </dd>
+          </div>
           <Field label="Shape" value={segment.shape || "—"} />
         </dl>
 

@@ -25,6 +25,45 @@ The mapping window writes the layers you mapped as `exact` rules at the **top**,
 wildcards underneath as a safety net, and saves the result to
 `flowtrace.config.json` next to the `.rvt` (or `%APPDATA%\FlowTrace\config.json`).
 
+## 1b. Systems detected on unmapped layers
+
+A layer the rules do not cover is not automatically left unmapped. Two conservative detectors run
+after the rules, and only for layers no enabled rule matched:
+
+| Source | Examples | Accepted when |
+| --- | --- | --- |
+| layer name | `M-HVAC-SAD`, `A-DUCT-SUPPLY-01`, `M-HVAC-EAD`, `M-HVAC-CHWS`, `H-P-CHW-R` | the name says exactly one system |
+| size tag text | `600x400 SAD`, `DN150 CHWS`, `600W x 400H SUPPLY`, `300x300 EXHAUST` | the tag lands on the run and names one system |
+
+Rules of the road:
+
+* A **rule always wins.** A tag only sets the *size* on a layer an explicit rule mapped.
+* A name that could mean two things stays unmapped: `ELEC-SUPPLY`, `M-HVAC-RETURN-SUPPLY`, bare
+  `CHW`, `M-HVAC-CHW-EXHAUST`, `S-COLS-STRUCT`. `SUPPLY` / `RETURN` / `EXHAUST` only count next to a
+  duct word (`DUCT`, `HVAC`, `MECH`, `AIR`, `H-V`); `SAD` / `RAD` / `EAD` / `CHWS` / `CHWR` count on
+  their own. A lone `S` or `R` only counts after `CHW`.
+* A layer with no rule at all that has a tag naming a system is traced as a **candidate**. Each run
+  then takes its system from its own tag; a candidate run that no tag lands on is dropped again
+  (it produced nothing before either).
+* When a layer-name guess and a tag disagree, the tag wins and the preview notes it.
+* Every guess is flagged: `system guessed` (layer name) or `system from tag` (tag text), with a note
+  per layer and per count. The review page shows **System from** on each run and marks detected
+  layers in the layer panel.
+
+Config (`detection` block, schema 4):
+
+```jsonc
+"detection": {
+  "enabled": true,            // master switch; off = rules only
+  "guessLayersFromName": true,
+  "useTagText": true
+}
+```
+
+The mapping window has the same switch (**Detect systems on unmapped layers**). Layers whose name
+reads as a system are pre-filled there in amber as suggestions; they only become rules when you press
+**Save mapping**. **Auto-guess unmapped** uses the same strict detector.
+
 ## 2. A convention that works
 
 | Layer | System | Why |
@@ -138,6 +177,8 @@ the ratio.
 | `size from tag` | a size tag was applied (informational) | nothing - the best case |
 | `size tag by leader` | the tag sits 500–3000 mm from the run and was unambiguous | check the tag really belongs to that run |
 | `size tag at joint` | the tag was equidistant to two halves of the same duct | nothing - both halves carry the same size |
+| `system guessed` | no rule matched; the system came from the layer name | confirm the layer in the mapping window; saving makes it a rule |
+| `system from tag` | the run's system came from a size tag's text (`600x400 SAD`) | check the tag; it beats a name guess and needs no rule |
 | `low confidence` | below the threshold (default 0.5) | review visually; excluded from Build by default |
 | `cad instance scaled` | the DWG import is not scale 1 | fix the import scale, then re-scan |
 | `closed outline` (exclusion) | closed polyline — riser, room, equipment | nothing, unless it really is a duct |

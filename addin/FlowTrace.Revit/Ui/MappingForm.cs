@@ -27,6 +27,7 @@ namespace FlowTrace.Ui
         private readonly NumericUpDown _ductAspectRatio;
         private readonly ComboBox _unknownSizePolicy;
         private readonly ComboBox _buildSelection;
+        private readonly ComboBox _systemDetection;
         private readonly TextBox _levelOverride;
         private readonly Label _summary;
 
@@ -48,7 +49,7 @@ namespace FlowTrace.Ui
             _grid = BuildGrid();
 
             Panel settings = BuildSettings(out _minPairWidth, out _maxPairWidth, out _snapTolerance, out _minRunLength,
-                out _unknownSizePolicy, out _buildSelection, out _levelOverride, out _ductAspectRatio);
+                out _unknownSizePolicy, out _buildSelection, out _systemDetection, out _levelOverride, out _ductAspectRatio);
 
             _summary = new Label
             {
@@ -68,7 +69,7 @@ namespace FlowTrace.Ui
             };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 140F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 162F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
             layout.Controls.Add(_summary, 0, 0);
             layout.Controls.Add(_grid, 0, 1);
@@ -167,6 +168,7 @@ namespace FlowTrace.Ui
             out NumericUpDown minRunLength,
             out ComboBox unknownSizePolicy,
             out ComboBox buildSelection,
+            out ComboBox systemDetection,
             out TextBox levelOverride,
             out NumericUpDown ductAspectRatio)
         {
@@ -181,10 +183,12 @@ namespace FlowTrace.Ui
             };
             panel.Controls.Add(heading);
 
-            // 4 columns x 2 rows of label/control pairs. Spacing is generous on purpose: the earlier
-            // single strip overlapped itself as soon as a seventh field appeared.
+            // 4 columns x 2 rows of label/control pairs, plus the system-detection switch on its own
+            // row. Spacing is generous on purpose: the earlier single strip overlapped itself as soon
+            // as a seventh field appeared.
             const int col1 = 12, col2 = 230, col3 = 448, col4 = 666;
             const int row1Label = 26, row1Control = 44, row2Label = 84, row2Control = 102;
+            const int row3Label = 142, row3Control = 160;
 
             minPairWidth = MakeNumeric(20, 2000, (decimal)_original.Tolerances.MinPairWidthMm, new Point(col1, row1Control));
             maxPairWidth = MakeNumeric(100, 6000, (decimal)_original.Tolerances.MaxPairWidthMm, new Point(col2, row1Control));
@@ -208,6 +212,9 @@ namespace FlowTrace.Ui
                 Text = _original.Geometry.LevelName ?? ""
             };
 
+            systemDetection = MakeCombo(new[] { "on", "off" }, DetectionOn ? "on" : "off", new Point(col1, row3Control));
+            systemDetection.Width = 110;
+
             panel.Controls.Add(MakeLabel("Min paired width (mm)", new Point(col1, row1Label)));
             panel.Controls.Add(minPairWidth);
             panel.Controls.Add(MakeLabel("Max paired width (mm)", new Point(col2, row1Label)));
@@ -225,6 +232,9 @@ namespace FlowTrace.Ui
             panel.Controls.Add(ductAspectRatio);
             panel.Controls.Add(MakeLabel("Force level (optional)", new Point(col4, row2Label)));
             panel.Controls.Add(levelOverride);
+
+            panel.Controls.Add(MakeLabel("Detect systems on unmapped layers (layer name, tag text)", new Point(col1, row3Label)));
+            panel.Controls.Add(systemDetection);
 
             return panel;
         }
@@ -316,11 +326,30 @@ namespace FlowTrace.Ui
             foreach (LayerStat layer in _scan.Layers)
             {
                 string systemKey = string.IsNullOrEmpty(layer.System) ? TraceSystems.UnknownKey : layer.System;
-                int index = _grid.Rows.Add(layer.Name, layer.Curves, layer.SegmentsProduced, systemKey, "", layer.MatchedBy ?? "");
+                TraceSystem guess = TraceSystem.Unknown;
+                string matchedBy = layer.MatchedBy ?? "";
+                if (!TraceSystems.IsTraceable(TraceSystems.Parse(systemKey)) && !layer.Ignored
+                    && DetectionOn && SystemDetector.TryFromLayerName(layer.Name, out guess)
+                    && TraceSystems.IsTraceable(guess))
+                {
+                    // Shown as a suggestion, not saved: only the layers you confirm become rules.
+                    systemKey = TraceSystems.ToKey(guess);
+                    matchedBy = "guess: layer name";
+                }
+                int index = _grid.Rows.Add(layer.Name, layer.Curves, layer.SegmentsProduced, systemKey, "", matchedBy);
                 DataGridViewRow row = _grid.Rows[index];
+                if (matchedBy == SystemDetector.GuessedMatchedBy)
+                {
+                    // Remember the suggestion so Save does not turn it into a rule by itself.
+                    row.Tag = systemKey;
+                }
                 if (!TraceSystems.IsTraceable(TraceSystems.Parse(systemKey)))
                 {
                     row.DefaultCellStyle.ForeColor = Color.FromArgb(180, 90, 20);
+                }
+                else if (matchedBy.StartsWith("guess", StringComparison.OrdinalIgnoreCase))
+                {
+                    row.DefaultCellStyle.ForeColor = Color.FromArgb(180, 120, 20);
                 }
                 if (layer.Ignored)
                 {
@@ -343,6 +372,11 @@ namespace FlowTrace.Ui
                 _scan.SummaryLine, unmapped);
         }
 
+        private bool DetectionOn
+        {
+            get { return _original.Detection == null || _original.Detection.Enabled; }
+        }
+
         private void AutoGuess()
         {
             int guessed = 0;
@@ -354,43 +388,19 @@ namespace FlowTrace.Ui
                     continue;
                 }
                 string layer = Convert.ToString(row.Cells["layer"].Value, CultureInfo.InvariantCulture) ?? "";
-                TraceSystem guess = GuessFromName(layer);
-                if (guess == TraceSystem.Unknown)
+                TraceSystem guess;
+                if (!SystemDetector.TryFromLayerName(layer, out guess))
                 {
                     continue;
                 }
                 row.Cells["system"].Value = TraceSystems.ToKey(guess);
-                row.Cells["matched"].Value = "name heuristic";
+                row.Cells["matched"].Value = SystemDetector.GuessedMatchedBy;
+                row.Tag = null;
                 guessed++;
             }
             _summary.Text = guessed == 0
                 ? "No layer name looked like a duct or CHW layer. Map them by hand."
                 : "Guessed " + guessed + " layer(s). Review the guesses - they are suggestions, not facts.";
-        }
-
-        /// <summary>Name only heuristic, used solely as a suggestion in the UI.</summary>
-        private static TraceSystem GuessFromName(string layer)
-        {
-            if (string.IsNullOrWhiteSpace(layer))
-            {
-                return TraceSystem.Unknown;
-            }
-            string name = layer.ToUpperInvariant();
-            bool isHvac = name.Contains("DUCT") || name.Contains("HVAC") || name.Contains("H-V") || name.Contains("SUPPLY") || name.Contains("RETURN");
-            bool isWater = name.Contains("CHW") || name.Contains("CHILL") || name.Contains("HYDRONIC") || name.Contains("H-P");
-            if (isWater)
-            {
-                if (name.Contains("RET") || name.Contains("R")) return TraceSystem.ChwReturn;
-                if (name.Contains("SUP") || name.Contains("S")) return TraceSystem.ChwSupply;
-                return TraceSystem.ChwSupply;
-            }
-            if (isHvac)
-            {
-                if (name.Contains("EXH")) return TraceSystem.DuctExhaust;
-                if (name.Contains("RET")) return TraceSystem.DuctReturn;
-                return TraceSystem.DuctSupply;
-            }
-            return TraceSystem.Unknown;
         }
 
         private FlowTraceConfig BuildConfig()
@@ -410,6 +420,14 @@ namespace FlowTrace.Ui
                 }
                 if (string.IsNullOrWhiteSpace(system) || string.Equals(system, TraceSystems.UnknownKey, StringComparison.OrdinalIgnoreCase))
                 {
+                    continue;
+                }
+                string shown = Convert.ToString(row.Cells["matched"].Value, CultureInfo.InvariantCulture) ?? "";
+                if (row.Tag is string && string.Equals(Convert.ToString(row.Tag, CultureInfo.InvariantCulture), system, StringComparison.OrdinalIgnoreCase)
+                    && shown == SystemDetector.GuessedMatchedBy)
+                {
+                    // An unconfirmed suggestion (pre-filled from the layer name): leave the layer to
+                    // automatic detection at preview time rather than writing a rule for it.
                     continue;
                 }
                 rules.Add(new LayerRule
@@ -447,6 +465,7 @@ namespace FlowTrace.Ui
             config.Policies.BuildSelection = Convert.ToString(_buildSelection.SelectedItem, CultureInfo.InvariantCulture);
             config.Geometry.LevelName = _levelOverride.Text.Trim();
             config.Geometry.DuctAspectRatio = (double)_ductAspectRatio.Value;
+            config.Detection.Enabled = string.Equals(Convert.ToString(_systemDetection.SelectedItem, CultureInfo.InvariantCulture), "on", StringComparison.OrdinalIgnoreCase);
             config.Normalize();
             return config;
         }

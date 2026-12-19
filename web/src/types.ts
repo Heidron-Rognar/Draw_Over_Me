@@ -61,6 +61,8 @@ export interface PreviewLayerSummary {
   matchedBy?: string;
   confidence?: number;
   ignored?: boolean;
+  /** True when the system came from a name guess or a tag naming a system, not a layer rule. */
+  detected?: boolean;
 }
 
 export interface PreviewSegment {
@@ -83,6 +85,8 @@ export interface PreviewSegment {
   sizeText?: string;
   /** tag | rule | layer | geometry | default | review | none */
   sizeSource?: string;
+  /** rule | guess | tag | none - where the system came from (schema v4). */
+  systemSource?: string;
   confidence: number;
   flags: string[];
   state: SegmentState;
@@ -115,6 +119,7 @@ export interface PreviewSettings {
   sizeTagsEnabled?: boolean;
   tagSource?: string;
   tagAlignment?: string;
+  systemDetectionEnabled?: boolean;
 }
 
 /** How the drawing's size tags were read and placed (schema v3). */
@@ -130,6 +135,12 @@ export interface PreviewTagInfo {
   unmatched?: number;
   conflicts?: number;
   matchRate?: number;
+  /** Runs whose system was read from a tag's text ("600x400 SAD", "DN150 CHWS"). */
+  systemsFromTag?: number;
+  /** Candidate runs left out because their tag did not name a system. */
+  droppedCandidates?: number;
+  /** Layers whose system was detected without a rule. */
+  detectedLayers?: PreviewLayerSummary[];
   notes?: string[];
   hasSource?: boolean;
 }
@@ -218,6 +229,26 @@ export const TRACEABLE_SYSTEMS: SystemKey[] = [
 
 export function systemMeta(key: string): SystemMeta {
   return SYSTEM_META[key] ?? SYSTEM_META.unknown;
+}
+
+export interface SystemSourceMeta {
+  label: string;
+  tone: "slate" | "amber" | "rose" | "emerald" | "sky" | "violet";
+  hint: string;
+}
+
+/** Where a run's system came from (schema v4). Missing = a layer rule. */
+export function systemSourceMeta(source?: string): SystemSourceMeta {
+  switch (source) {
+    case "guess":
+      return { label: "name guess", tone: "amber", hint: "Guessed from the layer name - flagged, not a rule" };
+    case "tag":
+      return { label: "tag text", tone: "emerald", hint: "Read from the size tag's own text (e.g. 600x400 SAD)" };
+    case "rule":
+      return { label: "layer rule", tone: "slate", hint: "Matched a layer rule in the config" };
+    default:
+      return { label: "not set", tone: "slate", hint: "No system - the run is not traced" };
+  }
 }
 
 export interface SizeSourceMeta {
