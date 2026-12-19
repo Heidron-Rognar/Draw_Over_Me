@@ -90,7 +90,9 @@ namespace FlowTrace.Core.Model
 
             if (prefersDiameter)
             {
-                Match bare = BarePattern.Match(text);
+                // A bare number is a diameter, but never when the text is an "AxB" size: that is a
+                // rectangular duct tag on a pipe run, and the caller must refuse it, not read "600".
+                Match bare = rect.Success ? Match.Empty : BarePattern.Match(text);
                 double d;
                 if (bare.Success && TryParseMm(bare.Groups["d"].Value, out d))
                 {

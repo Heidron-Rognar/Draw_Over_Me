@@ -31,10 +31,11 @@ namespace FlowTrace.Commands
             {
                 FlowTraceConfig config = Session.Config(doc);
                 ScanResult scan = Pipeline.Scan(doc, config, false);
-                if (!scan.HasGeometry)
+                if (!scan.HasGeometry && (scan.Imports == null || scan.Imports.Count == 0))
                 {
                     Dialogs.Info("FlowTrace - size tags",
-                        "No CAD geometry found yet, so there is nothing to attach tags to.\r\n\r\n"
+                        "No CAD found in this view yet.\r\n\r\n"
+                        + "Link or import the drawing first (a DXF of the labels is enough to test the file).\r\n\r\n"
                         + string.Join("\r\n", scan.Warnings.ToArray()));
                     return Result.Cancelled;
                 }
@@ -52,6 +53,15 @@ namespace FlowTrace.Commands
                     string savedTo = sourcePath ?? ConfigStore.ProjectConfigPath(doc.PathName) ?? ConfigStore.UserConfigPath;
                     Session.SetConfig(doc, updated, savedTo);
                     Log.Info("Size tag settings saved to " + savedTo);
+
+                    if (!scan.HasGeometry)
+                    {
+                        Dialogs.Info("FlowTrace - size tags",
+                            "Settings saved to:\r\n" + savedTo + "\r\n\r\n"
+                            + "This view has no traced geometry yet, so nothing was previewed. "
+                            + "Link the duct/pipe drawing, map its layers, then run Preview.");
+                        return Result.Succeeded;
+                    }
 
                     return PreviewCommand.RunPreview(doc, updated, true);
                 }

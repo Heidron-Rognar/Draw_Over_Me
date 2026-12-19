@@ -401,6 +401,10 @@ namespace FlowTrace.Ui
                         "Labels:    {0} read, {1} with a size", summary.LabelsRead, summary.LabelsWithSize));
                     text.AppendLine(string.Format(CultureInfo.InvariantCulture,
                         "Applied:   {0} ({1:0}%)", summary.Applied, summary.MatchRate * 100));
+                    if (summary.Applied == 0 && summary.LabelsWithSize > 0)
+                    {
+                        text.AppendLine("           (no traced run to place them on yet - the file and the tag text are readable)");
+                    }
                     text.AppendLine(string.Format(CultureInfo.InvariantCulture,
                         "Skipped:   {0} ambiguous, {1} unmatched, {2} conflict(s)",
                         summary.Ambiguous, summary.Unmatched, summary.Conflicts));

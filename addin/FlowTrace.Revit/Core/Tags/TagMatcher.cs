@@ -99,11 +99,6 @@ namespace FlowTrace.Core.Tags
             }
 
             TagsOptions options = (config == null ? null : config.Tags) ?? new TagsOptions();
-            if (segments == null || segments.Count == 0)
-            {
-                summary.Notes.Add("Nothing was traced, so no tags could be applied.");
-                return summary;
-            }
             if (labels == null || labels.Items == null || labels.Items.Count == 0)
             {
                 summary.Notes.Add("The tag file contained no text.");
@@ -137,6 +132,13 @@ namespace FlowTrace.Core.Tags
             if (noSizeNumber > 0)
             {
                 summary.Notes.Add(noSizeNumber + " label(s) ignored (no size in the text).");
+            }
+
+            if (segments == null || segments.Count == 0)
+            {
+                // Reading still counts: this is how a tag file gets checked before any run exists.
+                summary.Notes.Add("Nothing was traced, so no tag could be placed on a run.");
+                return summary;
             }
 
             double maxDistance = options.MaxDistanceMm > 0 ? options.MaxDistanceMm : 500;

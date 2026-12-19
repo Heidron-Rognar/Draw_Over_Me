@@ -81,6 +81,14 @@ A tag that *does* land replaces a layer-rule or measured size (`overrideExisting
 and the run records `sizeSource: "tag"` plus a `size from tag` flag. A tag 500–3000 mm away is applied
 only when unambiguous and is flagged `size tag by leader` so a reviewer can check it.
 
+## Testing the reader
+
+`samples/tags/` holds a hand-written DXF and a CSV with a known content (9 labels, 6 of them sizes,
+plus three that must be ignored) and the expected counts. Link the DXF in a scratch project, open
+**Size tags** and press **Test**: if the numbers do not match `samples/tags/README.md`, the reader is at
+fault, not your drawing. That page also has the checklist for testing a real drawing, the review page
+and CI.
+
 ## Numbers that matter
 
 * `maxDistanceMm` (500) — how close a tag has to be to be "on" a run. Increase for drawings with long
