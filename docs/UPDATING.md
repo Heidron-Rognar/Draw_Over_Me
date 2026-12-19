@@ -9,9 +9,19 @@ modules, no admin rights, no PATH changes).
 `Update-FlowTrace.cmd` in the repository root is the same updater with a prompt in front: it runs the
 check, tells you what it found, and waits for **Y** before touching anything.
 
-1. Right-click `Update-FlowTrace.cmd` -> *Send to* -> *Desktop (create shortcut)*.
-2. Rename the shortcut to *Update FlowTrace* and drag it wherever you like.
-3. Double-click it. The window stays open (`pause`) so you can read the result.
+1. Run this once, from a cmd window in the checkout:
+
+   ```cmd
+   Update-FlowTrace.cmd --shortcut
+   ```
+
+   It writes `Update FlowTrace` into `%APPDATA%\Microsoft\Windows\Start Menu\Programs`, which is
+   the folder Windows Search indexes properly - so typing **flowtrace** in the Start menu finds it,
+   while a shortcut dropped in some random folder often is not found.
+2. `Update-FlowTrace.cmd --shortcut-desktop` puts a copy on the desktop as well.
+3. Right-click the Start menu entry and *Pin to Start* (or *Pin to taskbar*) if you want one click
+   instead of typing.
+4. Launching it keeps the window open (`pause`) so you can read the result.
 
 Nothing needs admin rights: everything it writes lives under your own `%LOCALAPPDATA%` and `%APPDATA%`.
 A newer version installs into its own folder, so **Revit may stay open** during the update - restart it

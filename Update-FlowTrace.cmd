@@ -8,6 +8,9 @@ rem ---------------------------------------------------------------------------
 setlocal EnableExtensions EnableDelayedExpansion
 title FlowTrace updater
 
+if /I "%~1"=="--shortcut" goto :shortcut
+if /I "%~1"=="--shortcut-desktop" goto :shortcutdesktop
+
 set "PS_SCRIPT=%~dp0tools\Update-FlowTrace.ps1"
 if not exist "%PS_SCRIPT%" (
     echo.
@@ -58,3 +61,15 @@ goto :done
 echo.
 pause
 exit /b %RC%
+
+:shortcut
+powershell.exe -NoProfile -NoLogo -ExecutionPolicy Bypass -File "%~dp0tools\New-StartMenuShortcut.ps1"
+echo.
+pause
+exit /b 0
+
+:shortcutdesktop
+powershell.exe -NoProfile -NoLogo -ExecutionPolicy Bypass -File "%~dp0tools\New-StartMenuShortcut.ps1" -Desktop
+echo.
+pause
+exit /b 0

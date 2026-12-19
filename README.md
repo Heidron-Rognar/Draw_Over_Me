@@ -97,8 +97,9 @@ pricing. Straight runs only, flagged honestly.
 ## 3. The updater (`update.cmd`)
 
 Double-click **`Update-FlowTrace.cmd`** if you would rather not type: it checks, tells you what it
-found, and updates when you press **Y**. Right-click it -> *Send to* -> *Desktop (create shortcut)* for a
-one-click icon. Everything below is the same updater without the prompt.
+found, and updates when you press **Y**. Run `Update-FlowTrace.cmd --shortcut` once to put
+**Update FlowTrace** in the Start menu, where typing `flowtrace` will find it. Everything below is the
+same updater without the prompt.
 
 | Command | What it does |
 | --- | --- |
