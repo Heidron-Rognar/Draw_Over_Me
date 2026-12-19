@@ -3,6 +3,7 @@ rem ---------------------------------------------------------------------------
 rem  FlowTrace updater, double-click edition.
 rem
 rem  Asks GitHub whether a newer release exists, then updates when you press Y.
+rem  With --source it tracks origin/main instead (git pull + dotnet build on Y).
 rem  The scripted, prompt-free version is update.cmd in the same folder.
 rem ---------------------------------------------------------------------------
 setlocal EnableExtensions EnableDelayedExpansion
@@ -20,10 +21,20 @@ if not exist "%PS_SCRIPT%" (
     goto :done
 )
 
+rem --source tracks origin/main instead of the latest release: the check fetches
+rem for new commits, and Y runs git pull + dotnet build + deploy (git + .NET SDK).
+set "ARG=%~1"
+if /I "%ARG:~0,2%"=="--" set "ARG=%ARG:~2%"
+if /I "%ARG:~0,1%"=="-" set "ARG=%ARG:~1%"
+set "EXTRA="
+set "CHECKMSG=Checking GitHub for a newer FlowTrace..."
+if /I "%ARG%"=="source" set "EXTRA= -Source"
+if not "%EXTRA%"=="" set "CHECKMSG=Checking origin/main for newer commits..."
+
 echo.
-echo   Checking GitHub for a newer FlowTrace...
+echo   %CHECKMSG%
 echo.
-powershell.exe -NoProfile -NoLogo -ExecutionPolicy Bypass -File "%PS_SCRIPT%" -Check
+powershell.exe -NoProfile -NoLogo -ExecutionPolicy Bypass -File "%PS_SCRIPT%" -Check%EXTRA%
 set "RC=%ERRORLEVEL%"
 
 if "%RC%"=="2" goto :offer
@@ -37,7 +48,7 @@ goto :done
 choice /C YN /N /M "  Update now?   [Y] yes   [N] no "
 if errorlevel 2 goto :declined
 echo.
-powershell.exe -NoProfile -NoLogo -ExecutionPolicy Bypass -File "%PS_SCRIPT%"
+powershell.exe -NoProfile -NoLogo -ExecutionPolicy Bypass -File "%PS_SCRIPT%"%EXTRA%
 set "RC=%ERRORLEVEL%"
 echo.
 if "%RC%"=="0" (

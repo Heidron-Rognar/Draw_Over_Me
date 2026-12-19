@@ -4,6 +4,14 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
 
 ## Unreleased
 
+### Added
+- **The updater can track `main` instead of releases.** `Update-FlowTrace.cmd --source` (and the
+  Start-menu **Update FlowTrace** shortcut, which now passes it) checks `origin/main` for new
+  commits and, on **Y**, pulls, rebuilds with dotnet and deploys - no release needed. Requires git
+  and the .NET SDK; plain `update.cmd` still installs the latest release.
+- `update.cmd --source` now pins the checkout to `main` (fetch + checkout + fast-forward pull), so
+  a source update always means the latest `main`; `--no-pull` still builds the checkout as-is.
+
 ### Fixed
 - **Build launched from the Scan / Mapping / Preview / Size tags dialogs no longer fails with
   "Cannot modify the document for either a read-only external command is being executed, or changes

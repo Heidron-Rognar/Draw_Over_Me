@@ -7,7 +7,10 @@ modules, no admin rights, no PATH changes).
 ## Double-click it
 
 `Update-FlowTrace.cmd` in the repository root is the same updater with a prompt in front: it runs the
-check, tells you what it found, and waits for **Y** before touching anything.
+check, tells you what it found, and waits for **Y** before touching anything. With `--source` (what
+the Start-menu shortcut uses) the check tracks **`origin/main`** instead of the latest release: it
+fetches for new commits, and on **Y** runs `git pull` + `dotnet build` + deploy. That needs git and
+the .NET SDK on the machine; without them, use plain `update.cmd` (release mode).
 
 1. Run this once, from a cmd window in the checkout:
 
@@ -17,7 +20,8 @@ check, tells you what it found, and waits for **Y** before touching anything.
 
    It writes `Update FlowTrace` into `%APPDATA%\Microsoft\Windows\Start Menu\Programs`, which is
    the folder Windows Search indexes properly - so typing **flowtrace** in the Start menu finds it,
-   while a shortcut dropped in some random folder often is not found.
+   while a shortcut dropped in some random folder often is not found. The shortcut runs
+   `Update-FlowTrace.cmd --source`, so it always updates from `main`.
 2. `Update-FlowTrace.cmd --shortcut-desktop` puts a copy on the desktop as well.
 3. Right-click the Start menu entry and *Pin to Start* (or *Pin to taskbar*) if you want one click
    instead of typing.
@@ -34,7 +38,9 @@ loaded) needs Revit closed.
 update.cmd                     install or update every installed Revit year to the latest release
 update.cmd --check             report only; exit code 2 when an update exists
 update.cmd --install           same as no arguments
-update.cmd --source            git pull + build from this checkout + deploy
+update.cmd --source            update to origin/main, build from this checkout, deploy
+Update-FlowTrace.cmd           double-click edition: check, ask Y, install the latest release
+Update-FlowTrace.cmd --source  double-click edition tracking origin/main (asks Y)
 update.cmd --source --no-pull  build the checkout as it is
 update.cmd --rollback          restore the previously installed version
 update.cmd --uninstall         remove the Revit manifests
