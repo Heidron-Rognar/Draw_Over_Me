@@ -2,6 +2,12 @@
 
 All notable changes to FlowTrace. Version numbers match `VERSION` and the git tag.
 
+## 0.3.1 — a tag always outranks the aspect ratio
+
+- A size tag that disagrees with a height derived from `ductAspectRatio` no longer raises a false
+  `size conflict`, and the `height from aspect ratio` flag is dropped when the tag replaces it. The
+  ratio only ever fills a gap: a tag, a layer rule or a size in the layer name still wins.
+
 ## 0.3.0 — duct heights from a width:height ratio
 
 A plan drawing gives a rectangular duct's width (the gap between its two long edges) and never its
