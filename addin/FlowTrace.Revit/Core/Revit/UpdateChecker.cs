@@ -91,7 +91,7 @@ namespace FlowTrace.Core.Revit
                         repository);
 
                     string body = Task.Run(() => client.GetStringAsync(url)).GetAwaiter().GetResult();
-                    List<ReleaseInfo> releases = Json.Read<List<ReleaseInfo>>(body);
+                    List<ReleaseInfo> releases = Json.Json.Read<List<ReleaseInfo>>(body);
                     if (releases == null || releases.Count == 0)
                     {
                         error = "No releases published yet for " + repository + ".";
