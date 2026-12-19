@@ -160,8 +160,14 @@ namespace FlowTrace.Core
 
         private static void ApplyPolicies(Document doc, FlowTraceConfig config, TraceOutcome outcome)
         {
+            int sizedByAspect = 0;
             foreach (CadSegment segment in outcome.Segments)
             {
+                if (ApplyAspectRatioHeight(segment, config))
+                {
+                    sizedByAspect++;
+                }
+
                 if (!segment.HasSize)
                 {
                     segment.AddFlag(SegmentFlags.SizeUnknown);
@@ -190,6 +196,55 @@ namespace FlowTrace.Core
                     segment.AddFlag(SegmentFlags.LayerUnmapped);
                 }
             }
+
+            if (sizedByAspect > 0)
+            {
+                outcome.Notes.Add(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0} rectangular duct run(s) got a height from the width:height ratio ({1:0.##}:1) because no tag or layer rule supplied a size. They are flagged 'height from aspect ratio'.",
+                    sizedByAspect,
+                    config.Geometry.DuctAspectRatio));
+            }
+        }
+
+        /// <summary>
+        /// A plan view draws a rectangular duct's width - the gap between its two long edges - but
+        /// never its height. With an aspect ratio configured, the height follows from the width so the
+        /// run can be built; without one the run stays "size unknown" and is skipped by the build.
+        /// </summary>
+        /// <returns>True when a height was derived.</returns>
+        private static bool ApplyAspectRatioHeight(CadSegment segment, FlowTraceConfig config)
+        {
+            if (segment == null || config == null || config.Geometry == null)
+            {
+                return false;
+            }
+            if (segment.HasSize || !segment.System.IsDuct() || segment.IsRound)
+            {
+                return false;
+            }
+            if (!segment.WidthMm.HasValue || segment.WidthMm.Value <= 0)
+            {
+                return false;
+            }
+
+            double ratio = config.Geometry.DuctAspectRatio;
+            if (ratio < 1.0)
+            {
+                return false;
+            }
+
+            // Round to the nearest 5 mm, the same grid the paired-edge width uses, and never below
+            // 25 mm so a nonsense ratio cannot produce a sliver.
+            double height = Math.Round(segment.WidthMm.Value / ratio / 5.0) * 5.0;
+            segment.HeightMm = Math.Max(25.0, height);
+            if (segment.Shape == DuctShape.Undefined)
+            {
+                segment.Shape = DuctShape.Rectangular;
+            }
+            segment.SizeSource = SizeSources.Geometry;
+            segment.AddFlag(SegmentFlags.SizeFromAspect);
+            return true;
         }
 
         private static List<LayerStat> MergeLayerStats(List<LayerStat> scanLayers, List<CadSegment> segments)

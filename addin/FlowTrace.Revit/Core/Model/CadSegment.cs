@@ -206,6 +206,7 @@ namespace FlowTrace.Core.Model
         public const string ShortRun = "short run";
         public const string CrossingUntouched = "crossing not joined";
         public const string SizeConflict = "size conflict";
+        public const string SizeFromAspect = "height from aspect ratio";
         public const string SizeFromTag = "size from tag";
         public const string SizeByLeader = "size tag by leader";
         public const string SizeAtJoint = "size tag at joint";

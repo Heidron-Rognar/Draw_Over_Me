@@ -85,6 +85,28 @@ Rules of thumb:
   * `skip` (default) — never build a run without a size; it stays in the preview, flagged.
   * `default-with-flag` — use the per-system `defaultSize` and mark the run.
 
+### When only the width is drawn
+
+A plan view shows a rectangular duct's **width** - the gap between its two long edges - and never its
+height. Rule 4 above therefore supplies half a size, and half a size cannot be built.
+
+`ductAspectRatio` closes that gap:
+
+```jsonc
+"geometry": {
+  "ductAspectRatio": 2.0      // width:height. 2.0 = 600 wide -> 300 high. 0 = off (default)
+}
+```
+
+Also in the mapping window as **Duct aspect ratio w:h**. With a ratio set, a rectangular run that has a
+measured width but no tagged or ruled size gets `height = width / ratio` (rounded to 5 mm, never below
+25 mm), `sizeSource: geometry`, and the flag **`height from aspect ratio`**. The preview and the take-off
+both carry that flag, so nobody has to guess later which runs were built on a convention.
+
+Left at `0`, those runs stay `size unknown` and the build skips them - an invented height is worse than
+a missing duct if the take-off is going to be used for procurement. A tag or layer size always wins over
+the ratio.
+
 ## 4. Tolerances
 
 | Setting | Default | What it changes |
@@ -111,6 +133,7 @@ Rules of thumb:
 | --- | --- | --- |
 | `no mating edge` | one side of a paired-edge duct has no partner | check the CAD for a missing line, or exclude the run |
 | `size unknown` | no size from a tag, rule, layer name or geometry | add a readable tag, or set the size in the review page |
+| `height from aspect ratio` | width was measured, height came from `ductAspectRatio` | fine for a pilot; tag the real size before a take-off leaves the office |
 | `size conflict` | a tag, a layer size and the measured width disagree | confirm which is right and set it explicitly |
 | `size from tag` | a size tag was applied (informational) | nothing - the best case |
 | `size tag by leader` | the tag sits 500–3000 mm from the run and was unambiguous | check the tag really belongs to that run |
