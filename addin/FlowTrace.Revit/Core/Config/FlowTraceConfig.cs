@@ -93,6 +93,14 @@ namespace FlowTrace.Core.Config
 
         /// <summary>Force the host level by name. Empty = take the level of the CAD import, else nearest.</summary>
         public string LevelName { get; set; } = "";
+
+        /// <summary>
+        /// Width:height ratio for rectangular ducts when the plan gives only the width (the gap
+        /// between the two long edges). 2.0 means height = width / 2, 1.0 means square. 0 = off,
+        /// which leaves those runs flagged "size unknown" instead of building them.
+        /// A height derived this way is a convention, not a measurement, so it is always flagged.
+        /// </summary>
+        public double DuctAspectRatio { get; set; } = 0;
     }
 
     public sealed class ToleranceOptions

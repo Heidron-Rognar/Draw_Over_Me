@@ -268,6 +268,9 @@ namespace FlowTrace.Core.Tags
                 }
 
                 bool hadSize = segment.HasSize;
+                // A height derived from the aspect ratio is a convention, not evidence: a tag that
+                // disagrees with it is not a conflict, it is the tag doing its job.
+                bool hadAspectSize = hadSize && segment.Flags != null && segment.Flags.Contains(SegmentFlags.SizeFromAspect);
                 double? previousWidth = segment.WidthMm;
                 double? previousHeight = segment.HeightMm;
                 double? previousDiameter = segment.DiameterMm;
@@ -284,7 +287,7 @@ namespace FlowTrace.Core.Tags
                     continue;
                 }
 
-                if (hadSize && IsDifferent(previousWidth, previousHeight, previousDiameter, segment))
+                if (hadSize && !hadAspectSize && IsDifferent(previousWidth, previousHeight, previousDiameter, segment))
                 {
                     segment.Flags.Add(SegmentFlags.SizeConflict);
                     summary.Conflicts++;
@@ -292,6 +295,10 @@ namespace FlowTrace.Core.Tags
 
                 segment.SizeSource = SizeSources.Tag;
                 segment.SizeText = hit.Candidate.Label.Text;
+                if (hadAspectSize && segment.Flags != null)
+                {
+                    segment.Flags.Remove(SegmentFlags.SizeFromAspect);
+                }
                 if (atJoint)
                 {
                     segment.Flags.Add(SegmentFlags.SizeAtJoint);

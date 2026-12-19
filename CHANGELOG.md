@@ -2,6 +2,28 @@
 
 All notable changes to FlowTrace. Version numbers match `VERSION` and the git tag.
 
+## 0.3.1 — a tag always outranks the aspect ratio
+
+- A size tag that disagrees with a height derived from `ductAspectRatio` no longer raises a false
+  `size conflict`, and the `height from aspect ratio` flag is dropped when the tag replaces it. The
+  ratio only ever fills a gap: a tag, a layer rule or a size in the layer name still wins.
+
+## 0.3.0 — duct heights from a width:height ratio
+
+A plan drawing gives a rectangular duct's width (the gap between its two long edges) and never its
+height, so runs traced from geometry alone had half a size and were skipped by the build. An optional
+ratio turns that width into a buildable size.
+
+### Add-in (`addin/`)
+- New `geometry.ductAspectRatio` (mapping window: **Duct aspect ratio w:h**, `0` = off). When set, a
+  rectangular duct run with a measured width and no tagged or ruled size gets
+  `height = width / ratio`, rounded to 5 mm and floored at 25 mm.
+- Such runs are recorded as `sizeSource: geometry` with the flag **`height from aspect ratio`**, and the
+  preview adds a note counting them. A tag or a layer size still outranks the ratio, and the default
+  (`0`) leaves the previous "size unknown, skip" behaviour untouched.
+- The flag also appears in the review page and the take-off, so an audited schedule can separate
+  measured sizes from conventional ones.
+
 ## 0.2.1 — scanning imported CAD works again
 
 ### Add-in (`addin/`)

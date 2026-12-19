@@ -24,6 +24,7 @@ namespace FlowTrace.Ui
         private readonly NumericUpDown _maxPairWidth;
         private readonly NumericUpDown _snapTolerance;
         private readonly NumericUpDown _minRunLength;
+        private readonly NumericUpDown _ductAspectRatio;
         private readonly ComboBox _unknownSizePolicy;
         private readonly ComboBox _buildSelection;
         private readonly TextBox _levelOverride;
@@ -47,7 +48,7 @@ namespace FlowTrace.Ui
             _grid = BuildGrid();
 
             Panel settings = BuildSettings(out _minPairWidth, out _maxPairWidth, out _snapTolerance, out _minRunLength,
-                out _unknownSizePolicy, out _buildSelection, out _levelOverride);
+                out _unknownSizePolicy, out _buildSelection, out _levelOverride, out _ductAspectRatio);
 
             _summary = new Label
             {
@@ -166,7 +167,8 @@ namespace FlowTrace.Ui
             out NumericUpDown minRunLength,
             out ComboBox unknownSizePolicy,
             out ComboBox buildSelection,
-            out TextBox levelOverride)
+            out TextBox levelOverride,
+            out NumericUpDown ductAspectRatio)
         {
             Panel panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 4, 12, 8) };
 
@@ -191,6 +193,12 @@ namespace FlowTrace.Ui
                 Width = 150,
                 Text = _original.Geometry.LevelName ?? ""
             };
+            ductAspectRatio = MakeNumeric(0, 10, (decimal)_original.Geometry.DuctAspectRatio, new Point(12, 92));
+            ductAspectRatio.DecimalPlaces = 1;
+            ductAspectRatio.Increment = 0.5m;
+            ductAspectRatio.Width = 110;
+            // Set the value again now that decimals are allowed, otherwise 1.5 shows as 2.
+            ductAspectRatio.Value = Math.Min(10m, Math.Max(0m, (decimal)_original.Geometry.DuctAspectRatio));
 
             panel.Controls.Add(MakeLabel("Min paired edge width (mm)", new Point(12, 16)));
             panel.Controls.Add(minPairWidth);
@@ -206,6 +214,8 @@ namespace FlowTrace.Ui
             panel.Controls.Add(buildSelection);
             panel.Controls.Add(MakeLabel("Force level (optional)", new Point(620, 46)));
             panel.Controls.Add(levelOverride);
+            panel.Controls.Add(MakeLabel("Duct aspect ratio w:h, 0 = off (height = width / ratio)", new Point(12, 76)));
+            panel.Controls.Add(ductAspectRatio);
 
             Label hint = new Label
             {
@@ -437,6 +447,7 @@ namespace FlowTrace.Ui
             config.Policies.UnknownSizePolicy = Convert.ToString(_unknownSizePolicy.SelectedItem, CultureInfo.InvariantCulture);
             config.Policies.BuildSelection = Convert.ToString(_buildSelection.SelectedItem, CultureInfo.InvariantCulture);
             config.Geometry.LevelName = _levelOverride.Text.Trim();
+            config.Geometry.DuctAspectRatio = (double)_ductAspectRatio.Value;
             config.Normalize();
             return config;
         }
