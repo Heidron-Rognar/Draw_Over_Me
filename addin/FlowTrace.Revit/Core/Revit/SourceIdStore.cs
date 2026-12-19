@@ -21,6 +21,25 @@ namespace FlowTrace.Core.Revit
 
         private static Schema _schema;
 
+        /// <summary>Lookup only: safe inside read-only commands, never creates the schema.</summary>
+        public static Schema LookupSchema()
+        {
+            if (_schema != null)
+            {
+                return _schema;
+            }
+            try
+            {
+                _schema = Schema.Lookup(SchemaGuid);
+            }
+            catch (Exception)
+            {
+                _schema = null;
+            }
+            return _schema;
+        }
+
+        /// <summary>Get or create. Only call this while a transaction is open.</summary>
         public static Schema TryGetSchema()
         {
             if (_schema != null)
@@ -99,7 +118,7 @@ namespace FlowTrace.Core.Revit
             }
             try
             {
-                Schema schema = TryGetSchema();
+                Schema schema = LookupSchema();
                 if (schema == null)
                 {
                     return null;

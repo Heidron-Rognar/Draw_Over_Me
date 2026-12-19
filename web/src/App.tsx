@@ -194,13 +194,23 @@ export default function App() {
     return preview.segments.map((segment) => {
       const decision = decisions[segment.sourceId];
       const system = layerOverrides[segment.layer] ?? segment.system;
+      const widthMm = decision?.widthMm ?? segment.widthMm ?? null;
+      const heightMm = decision?.heightMm ?? segment.heightMm ?? null;
+      const diameterMm = decision?.diameterMm ?? segment.diameterMm ?? null;
+      // Keep the label in step with an override so the take-off groups correctly.
+      const sizeLabel = diameterMm
+        ? `DN${Math.round(diameterMm)}`
+        : widthMm && heightMm
+          ? `${Math.round(widthMm)}x${Math.round(heightMm)}`
+          : segment.sizeLabel;
       return {
         ...segment,
         system,
         state: decision?.state ?? segment.state,
-        widthMm: decision?.widthMm ?? segment.widthMm ?? null,
-        heightMm: decision?.heightMm ?? segment.heightMm ?? null,
-        diameterMm: decision?.diameterMm ?? segment.diameterMm ?? null,
+        widthMm,
+        heightMm,
+        diameterMm,
+        sizeLabel,
       };
     });
   }, [preview, decisions, layerOverrides]);

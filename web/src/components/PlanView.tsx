@@ -88,9 +88,9 @@ export function PlanView({
         px = point.x;
         py = point.y;
       } else {
-        const rect = svg?.getBoundingClientRect();
-        px = rect ? rect.width / 2 : 0;
-        py = rect ? rect.height / 2 : 0;
+        const box = svg?.viewBox.baseVal;
+        px = box ? box.x + box.width / 2 : 0;
+        py = box ? box.y + box.height / 2 : 0;
       }
       const ratio = nextK / current.k;
       return {
@@ -176,6 +176,7 @@ export function PlanView({
           fill="#0d1526"
           stroke="#22314d"
           strokeWidth={14}
+          onClick={() => onSelect(null)}
         />
 
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
