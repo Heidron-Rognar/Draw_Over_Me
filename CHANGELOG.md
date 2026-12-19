@@ -36,6 +36,11 @@ from the drawing file itself (DXF, or a `Text,X,Y` CSV) and joined to the traced
   updater falls back to the public `releases/download/<tag>/<asset>` URLs and still verifies the
   SHA-256.
 - Lookup failures now report the underlying exception instead of a generic network hint.
+- Fixed the first-install crash on a clean machine ("The property 'Name' cannot be found"): probing a
+  `PSCustomObject` that has no properties yet (a fresh `state.json` has no entry for Revit 2026) is a
+  hard error under `Set-StrictMode -Version 2.0`. Property probing now goes through `Test-HasProperty`
+  / `Get-PropertyValue` / `Remove-PropertyValue` everywhere, including `--check`, `--rollback` and
+  `--uninstall`, which had the same latent fault.
 
 ### Review page (`web/`)
 - Inspector shows **where the size came from** as a badge, and the footer shows `tags 118/131`.

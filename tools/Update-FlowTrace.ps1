@@ -79,6 +79,36 @@ function Exit-With([int]$code) {
     exit $code
 }
 
+# Objects that come out of ConvertFrom-Json (the state file, the release API) may legitimately lack
+# a property: a fresh state.json has no 'installed' entry for 2026 yet. Under StrictMode 2.0 that is
+# a hard error, and enumerating the properties of an EMPTY object raises "The property 'Name' cannot
+# be found on this object" - which aborted the very first install. These helpers ask the same
+# question without ever touching a property that might not be there.
+function Get-PropertyNames($Object) {
+    $names = @()
+    if ($null -eq $Object) { return $names }
+    foreach ($property in $Object.PSObject.Properties) { $names += $property.Name }
+    return $names
+}
+
+function Test-HasProperty($Object, [string]$Name) {
+    if ($null -eq $Object) { return $false }
+    foreach ($property in $Object.PSObject.Properties) {
+        if ($property.Name -eq $Name) { return $true }
+    }
+    return $false
+}
+
+function Get-PropertyValue($Object, [string]$Name) {
+    if (-not (Test-HasProperty -Object $Object -Name $Name)) { return $null }
+    return $Object.$Name
+}
+
+function Remove-PropertyValue($Object, [string]$Name) {
+    if (-not (Test-HasProperty -Object $Object -Name $Name)) { return }
+    $Object.PSObject.Properties.Remove($Name)
+}
+
 function Resolve-PathString([string]$value) {
     if ([string]::IsNullOrWhiteSpace($value)) { return $value }
     return [Environment]::ExpandEnvironmentVariables($value)
@@ -135,8 +165,8 @@ function Get-Config {
         return $defaults
     }
     $loaded = Get-Content -Path $path -Raw | ConvertFrom-Json
-    foreach ($name in $defaults.PSObject.Properties.Name) {
-        if (-not ($loaded.PSObject.Properties.Name -contains $name)) {
+    foreach ($name in Get-PropertyNames $defaults) {
+        if (-not (Test-HasProperty -Object $loaded -Name $name)) {
             $loaded | Add-Member -NotePropertyName $name -NotePropertyValue $defaults.$name
         }
     }
@@ -363,10 +393,10 @@ function Get-State {
             Write-Warn "State file is unreadable and will be recreated: $path"
         }
     }
-    if (-not ($state.PSObject.Properties.Name -contains 'installed') -or $null -eq $state.installed) {
+    if (-not (Test-HasProperty -Object $state -Name 'installed') -or $null -eq (Get-PropertyValue $state 'installed')) {
         $state | Add-Member -NotePropertyName installed -NotePropertyValue ([pscustomobject]@{}) -Force
     }
-    if (-not ($state.PSObject.Properties.Name -contains 'previous') -or $null -eq $state.previous) {
+    if (-not (Test-HasProperty -Object $state -Name 'previous') -or $null -eq (Get-PropertyValue $state 'previous')) {
         $state | Add-Member -NotePropertyName previous -NotePropertyValue ([pscustomobject]@{}) -Force
     }
     return $state
@@ -503,15 +533,13 @@ function Install-Release {
     foreach ($year in $Years) {
         Write-Head "Revit $year"
 
-        $current = $null
-        if ($state.installed.PSObject.Properties.Name -contains ([string]$year)) {
-            $current = $state.installed.([string]$year)
-        }
-        if ($null -ne $current) {
-            $script:Result.fromVersion = $current.version
+        $current = Get-PropertyValue $state.installed ([string]$year)
+        $currentVersion = Get-PropertyValue $current 'version'
+        if ($null -ne $currentVersion) {
+            $script:Result.fromVersion = $currentVersion
         }
 
-        if ($null -ne $current -and $current.version -eq $version -and -not $IsForced) {
+        if ($null -ne $currentVersion -and $currentVersion -eq $version -and -not $IsForced) {
             Write-Skip "$($Config.name) $version already installed."
             $script:Result.skipped += $year
             continue
@@ -583,9 +611,8 @@ function Install-FromArtifacts {
         }
 
         $manifest = Write-Manifest -Config $Config -Year $year -AssemblyPath $assembly -Version $Version
-        $current = $null
-        if ($state.installed.PSObject.Properties.Name -contains ([string]$year)) {
-            $current = $state.installed.([string]$year)
+        $current = Get-PropertyValue $state.installed ([string]$year)
+        if ($null -ne $current) {
             $state.previous | Add-Member -NotePropertyName ([string]$year) -NotePropertyValue $current -Force
         }
         $record = [pscustomobject]@{
@@ -645,26 +672,28 @@ function Invoke-Rollback {
     $state = Get-State -Config $Config
     foreach ($year in $Years) {
         Write-Head "Revit $year"
-        if (-not ($state.previous.PSObject.Properties.Name -contains ([string]$year))) {
+        $previous = Get-PropertyValue $state.previous ([string]$year)
+        if ($null -eq $previous) {
             Write-Warn "No previous version recorded for Revit $year."
             $script:Result.skipped += $year
             continue
         }
-        $previous = $state.previous.([string]$year)
-        $assembly = Join-Path $previous.path $Config.assemblyName
-        if (-not (Test-Path $assembly)) {
-            Write-Warn "Previous version $($previous.version) is no longer on disk ($($previous.path))."
+        $previousVersion = Get-PropertyValue $previous 'version'
+        $previousPath = Get-PropertyValue $previous 'path'
+        $assembly = Join-Path $previousPath $Config.assemblyName
+        if ([string]::IsNullOrWhiteSpace($previousPath) -or -not (Test-Path $assembly)) {
+            Write-Warn "Previous version $previousVersion is no longer on disk ($previousPath)."
             $script:Result.skipped += $year
             continue
         }
 
-        $current = $state.installed.([string]$year)
-        Write-Manifest -Config $Config -Year $year -AssemblyPath $assembly -Version $previous.version | Out-Null
+        $current = Get-PropertyValue $state.installed ([string]$year)
+        Write-Manifest -Config $Config -Year $year -AssemblyPath $assembly -Version $previousVersion | Out-Null
         $state.installed | Add-Member -NotePropertyName ([string]$year) -NotePropertyValue $previous -Force
         $state.previous | Add-Member -NotePropertyName ([string]$year) -NotePropertyValue $current -Force
         Save-State -Config $Config -State $state
 
-        Write-Ok "Rolled back Revit $year to $($previous.version)."
+        Write-Ok "Rolled back Revit $year to $previousVersion."
         $script:Result.changed += $year
     }
 }
@@ -680,8 +709,8 @@ function Invoke-Uninstall {
         } else {
             Write-Skip 'No manifest installed.'
         }
-        $state.installed.PSObject.Properties.Remove([string]$year) | Out-Null
-        $state.previous.PSObject.Properties.Remove([string]$year) | Out-Null
+        Remove-PropertyValue $state.installed ([string]$year)
+        Remove-PropertyValue $state.previous ([string]$year)
         $script:Result.changed += $year
     }
     Save-State -Config $Config -State $state
@@ -709,9 +738,8 @@ function Invoke-Check {
     $updateNeeded = $false
     foreach ($year in $Years) {
         $installed = $null
-        if ($state.installed.PSObject.Properties.Name -contains ([string]$year)) {
-            $installed = $state.installed.([string]$year).version
-        }
+        $entry = Get-PropertyValue $state.installed ([string]$year)
+        if ($null -ne $entry) { $installed = Get-PropertyValue $entry 'version' }
         if ($null -eq $installed) {
             Write-Note "Revit $year : not installed (available: $latest)"
             $updateNeeded = $true
@@ -855,9 +883,8 @@ try {
         $needsUpdate = $false
         foreach ($year in $years) {
             $installed = $null
-            if ($state.installed.PSObject.Properties.Name -contains ([string]$year)) {
-                $installed = $state.installed.([string]$year).version
-            }
+            $entry = Get-PropertyValue $state.installed ([string]$year)
+            if ($null -ne $entry) { $installed = Get-PropertyValue $entry 'version' }
             if ($null -eq $installed -or (Compare-VersionStrings -Left $latest -Right $installed) -gt 0) {
                 $needsUpdate = $true
             }
