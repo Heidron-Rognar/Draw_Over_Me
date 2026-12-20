@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -28,6 +28,9 @@ namespace FlowTrace.Ui
         private readonly ComboBox _unknownSizePolicy;
         private readonly ComboBox _buildSelection;
         private readonly ComboBox _systemDetection;
+        private readonly ComboBox _workflowMode;
+        private readonly ComboBox _propagateTags;
+        private readonly ComboBox _requireTagOrRule;
         private readonly TextBox _levelOverride;
         private readonly Label _summary;
 
@@ -37,10 +40,10 @@ namespace FlowTrace.Ui
             _original = config;
             Config = config;
 
-            Text = "FlowTrace - CAD layer mapping";
+            Text = "FlowTrace - CAD layer mapping (optional fallback)";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1020, 700);
-            MinimumSize = new Size(820, 560);
+            ClientSize = new Size(1020, 720);
+            MinimumSize = new Size(860, 600);
             Font = new Font("Segoe UI", 9F);
             MinimizeBox = false;
             MaximizeBox = false;
@@ -49,7 +52,8 @@ namespace FlowTrace.Ui
             _grid = BuildGrid();
 
             Panel settings = BuildSettings(out _minPairWidth, out _maxPairWidth, out _snapTolerance, out _minRunLength,
-                out _unknownSizePolicy, out _buildSelection, out _systemDetection, out _levelOverride, out _ductAspectRatio);
+                out _unknownSizePolicy, out _buildSelection, out _systemDetection, out _workflowMode,
+                out _propagateTags, out _requireTagOrRule, out _levelOverride, out _ductAspectRatio);
 
             _summary = new Label
             {
@@ -69,7 +73,7 @@ namespace FlowTrace.Ui
             };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 162F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 198F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58F));
             layout.Controls.Add(_summary, 0, 0);
             layout.Controls.Add(_grid, 0, 1);
@@ -169,6 +173,9 @@ namespace FlowTrace.Ui
             out ComboBox unknownSizePolicy,
             out ComboBox buildSelection,
             out ComboBox systemDetection,
+            out ComboBox workflowMode,
+            out ComboBox propagateTags,
+            out ComboBox requireTagOrRule,
             out TextBox levelOverride,
             out NumericUpDown ductAspectRatio)
         {
@@ -212,8 +219,26 @@ namespace FlowTrace.Ui
                 Text = _original.Geometry.LevelName ?? ""
             };
 
-            systemDetection = MakeCombo(new[] { "on", "off" }, DetectionOn ? "on" : "off", new Point(col1, row3Control));
+            workflowMode = MakeCombo(
+                new[] { "geometry + tags first", "layer rules first" },
+                (_original.Detection == null || _original.Detection.GeometryFirst) ? "geometry + tags first" : "layer rules first",
+                new Point(col1, row3Control));
+            workflowMode.Width = 190;
+
+            systemDetection = MakeCombo(new[] { "on", "off" }, DetectionOn ? "on" : "off", new Point(col2, row3Control));
             systemDetection.Width = 110;
+
+            propagateTags = MakeCombo(
+                new[] { "on", "off" },
+                (_original.Detection == null || _original.Detection.PropagateTagsAlongRuns) ? "on" : "off",
+                new Point(col3, row3Control));
+            propagateTags.Width = 110;
+
+            requireTagOrRule = MakeCombo(
+                new[] { "on", "off" },
+                (_original.Detection == null || _original.Detection.RequireTagOrRule) ? "on" : "off",
+                new Point(col4, row3Control));
+            requireTagOrRule.Width = 110;
 
             panel.Controls.Add(MakeLabel("Min paired width (mm)", new Point(col1, row1Label)));
             panel.Controls.Add(minPairWidth);
@@ -233,8 +258,14 @@ namespace FlowTrace.Ui
             panel.Controls.Add(MakeLabel("Force level (optional)", new Point(col4, row2Label)));
             panel.Controls.Add(levelOverride);
 
-            panel.Controls.Add(MakeLabel("Detect systems on unmapped layers (layer name, tag text)", new Point(col1, row3Label)));
+            panel.Controls.Add(MakeLabel("Workflow", new Point(col1, row3Label)));
+            panel.Controls.Add(workflowMode);
+            panel.Controls.Add(MakeLabel("Auto-detect systems", new Point(col2, row3Label)));
             panel.Controls.Add(systemDetection);
+            panel.Controls.Add(MakeLabel("Propagate tags on runs", new Point(col3, row3Label)));
+            panel.Controls.Add(propagateTags);
+            panel.Controls.Add(MakeLabel("Skip untagged background", new Point(col4, row3Label)));
+            panel.Controls.Add(requireTagOrRule);
 
             return panel;
         }
@@ -366,9 +397,12 @@ namespace FlowTrace.Ui
                 }
             }
 
+            bool geomFirst = _original.Detection == null || _original.Detection.GeometryFirst;
             _summary.Text = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0}   |   {1} layer(s) need a decision. Map them to Duct / CHW, or set them to ignore.",
+                geomFirst
+                    ? "{0}   |   Optional fallback: geometry + tags run first; map layers only to override or ignore specific layers."
+                    : "{0}   |   {1} layer(s) need a decision. Map them to Duct / CHW, or set them to ignore.",
                 _scan.SummaryLine, unmapped);
         }
 
@@ -466,6 +500,9 @@ namespace FlowTrace.Ui
             config.Geometry.LevelName = _levelOverride.Text.Trim();
             config.Geometry.DuctAspectRatio = (double)_ductAspectRatio.Value;
             config.Detection.Enabled = string.Equals(Convert.ToString(_systemDetection.SelectedItem, CultureInfo.InvariantCulture), "on", StringComparison.OrdinalIgnoreCase);
+            config.Detection.GeometryFirst = string.Equals(Convert.ToString(_workflowMode.SelectedItem, CultureInfo.InvariantCulture), "geometry + tags first", StringComparison.OrdinalIgnoreCase);
+            config.Detection.PropagateTagsAlongRuns = string.Equals(Convert.ToString(_propagateTags.SelectedItem, CultureInfo.InvariantCulture), "on", StringComparison.OrdinalIgnoreCase);
+            config.Detection.RequireTagOrRule = string.Equals(Convert.ToString(_requireTagOrRule.SelectedItem, CultureInfo.InvariantCulture), "on", StringComparison.OrdinalIgnoreCase);
             config.Normalize();
             return config;
         }

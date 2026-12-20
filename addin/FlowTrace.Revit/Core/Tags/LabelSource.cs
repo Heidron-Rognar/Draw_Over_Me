@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using FlowTrace.Core.Cad;
@@ -104,12 +104,16 @@ namespace FlowTrace.Core.Tags
             {
                 foreach (CadImportInfo import in scan.Imports)
                 {
-                    if (import == null || import.IsLinked || string.IsNullOrWhiteSpace(import.Name))
+                    if (import == null || import.IsLinked)
                     {
                         continue;
                     }
-                    string name = import.Name.Trim();
-                    if (name.IndexOf('.') <= 0)
+                    string candidateName = !string.IsNullOrWhiteSpace(import.Name) && import.Name.IndexOf('.') > 0
+                        ? import.Name.Trim()
+                        : (!string.IsNullOrWhiteSpace(import.CategoryName) && import.CategoryName.IndexOf('.') > 0
+                            ? import.CategoryName.Trim()
+                            : "");
+                    if (string.IsNullOrEmpty(candidateName))
                     {
                         continue;
                     }
@@ -117,7 +121,7 @@ namespace FlowTrace.Core.Tags
                     {
                         foreach (string file in Directory.EnumerateFiles(documentFolder, "*", SearchOption.AllDirectories))
                         {
-                            if (string.Equals(Path.GetFileName(file), name, StringComparison.OrdinalIgnoreCase))
+                            if (string.Equals(Path.GetFileName(file), candidateName, StringComparison.OrdinalIgnoreCase))
                             {
                                 result.Path = file;
                                 result.Kind = KindFromPath(file, "auto");

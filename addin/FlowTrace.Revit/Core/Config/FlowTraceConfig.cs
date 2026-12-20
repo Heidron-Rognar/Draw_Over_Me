@@ -336,20 +336,44 @@ namespace FlowTrace.Core.Config
     public sealed class DetectionOptions
     {
         /// <summary>
-        /// Detect the system of layers the rules do not cover: from the layer name, and from size
-        /// tags that name a system. Only unambiguous names are accepted, every guess is flagged and
-        /// reported, and an explicit layer rule always wins.
+        /// Detect systems automatically without requiring layer rules first.
         /// </summary>
         public bool Enabled { get; set; } = true;
 
-        /// <summary>Guess a system from the layer name (SAD / SUPPLY, RAD / RETURN, CHWS, ...).</summary>
+        /// <summary>
+        /// Geometry-and-tags first (default): detect duct-like (paired parallel edges) and pipe-like
+        /// (single straight lines) geometry across all CAD curves regardless of layer, then classify
+        /// and size them from nearby drawing tags ("SAD 450 x 200", "CHWP 400 dia", "CHWP Ø400").
+        /// Layer rules are kept as a secondary fallback. Set false for the older layer-first mode.
+        /// </summary>
+        public bool GeometryFirst { get; set; } = true;
+
+        /// <summary>Secondary fallback: guess a system from the layer name (SAD / SUPPLY, RAD / RETURN, CHWS, ...).</summary>
         public bool GuessLayersFromName { get; set; } = true;
 
-        /// <summary>Let a size tag's text ("600x400 SAD", "DN150 CHWS") set the system of the run it lands on.</summary>
+        /// <summary>Let a size tag's text ("SAD 450 x 200", "CHWP 400 dia", "DN150 CHWS") set the system of the run it lands on.</summary>
         public bool UseTagText { get; set; } = true;
+
+        /// <summary>
+        /// In geometry-first mode, drop candidate runs that received no tag, no tag propagation and
+        /// no secondary layer rule/name guess, so walls, grids and background lines are not drawn.
+        /// </summary>
+        public bool RequireTagOrRule { get; set; } = true;
+
+        /// <summary>
+        /// In geometry-first mode, propagate a tag's system and size to connected untagged runs of
+        /// matching geometry (paired edges of matching width, or collinear / unbranched single lines).
+        /// Every propagated run is flagged 'propagated from tagged run'.
+        /// </summary>
+        public bool PropagateTagsAlongRuns { get; set; } = true;
+
+        /// <summary>Max endpoint-to-endpoint hops when propagating a tag along a continuous run.</summary>
+        public int MaxPropagationHops { get; set; } = 12;
 
         public void Clamp()
         {
+            if (MaxPropagationHops < 0) MaxPropagationHops = 0;
+            if (MaxPropagationHops > 50) MaxPropagationHops = 50;
         }
     }
 
@@ -412,7 +436,7 @@ namespace FlowTrace.Core.Config
 
     public static class ConfigStore
     {
-        public const int CurrentSchemaVersion = 4;
+        public const int CurrentSchemaVersion = 5;
         public const string ProjectConfigFileName = "flowtrace.config.json";
 
         public static string UserConfigPath
@@ -516,6 +540,7 @@ namespace FlowTrace.Core.Config
             // v1 -> v2: paired-edge tolerances + policy block were introduced.
             // v2 -> v3: size tags (Tags block). Defaults fill both in, so no data moves.
             // v3 -> v4: system detection (Detection block). Defaults fill it in, so no data moves.
+            // v4 -> v5: geometry-and-tags-first mode (layers secondary). Defaults fill it in.
             config.SchemaVersion = CurrentSchemaVersion;
         }
 

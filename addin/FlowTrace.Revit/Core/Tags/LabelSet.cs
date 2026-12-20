@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -6,6 +6,71 @@ using FlowTrace.Core.Config;
 
 namespace FlowTrace.Core.Tags
 {
+    /// <summary>A pointer target (arrowhead tip) in drawing millimetres belonging to a CAD label.</summary>
+    public sealed class LabelPoint
+    {
+        public double XMm { get; set; }
+        public double YMm { get; set; }
+        /// <summary>mleader | leader | polyline-leader</summary>
+        public string Source { get; set; } = "mleader";
+    }
+
+    /// <summary>A leader polyline (classic LEADER or loose short LINE/LWPOLYLINE chain) in drawing millimetres.</summary>
+    public sealed class CadLeaderPath
+    {
+        /// <summary>LEADER | LINE | LWPOLYLINE | POLYLINE</summary>
+        public string Kind { get; set; } = "LEADER";
+        public string Layer { get; set; } = "";
+        public List<LabelPoint> Vertices { get; set; } = new List<LabelPoint>();
+    }
+
+    /// <summary>DWG line semantics lost when Revit reads an ImportInstance (linetype, color, lineweight).</summary>
+    public sealed class CadLineMeta
+    {
+        public double X1Mm { get; set; }
+        public double Y1Mm { get; set; }
+        public double X2Mm { get; set; }
+        public double Y2Mm { get; set; }
+        public string Layer { get; set; } = "";
+        public string LineType { get; set; } = "";
+        public short ColorIndex { get; set; } = -1;
+        public int LineWeight { get; set; } = -1;
+    }
+
+    /// <summary>Compact bounding box of a DWG HATCH entity (used to spot solid/concrete filled walls and columns).</summary>
+    public sealed class CadHatchBox
+    {
+        public double MinXMm { get; set; }
+        public double MinYMm { get; set; }
+        public double MaxXMm { get; set; }
+        public double MaxYMm { get; set; }
+        public string Layer { get; set; } = "";
+        public string PatternName { get; set; } = "";
+        public bool IsSolid { get; set; }
+    }
+
+    /// <summary>A CAD ARC entity in drawing millimetres (used to detect concentric duct elbows and door swings).</summary>
+    public sealed class CadArcMeta
+    {
+        public double CenterXMm { get; set; }
+        public double CenterYMm { get; set; }
+        public double RadiusMm { get; set; }
+        public double StartAngleDeg { get; set; }
+        public double EndAngleDeg { get; set; }
+        public string Layer { get; set; } = "";
+    }
+
+    /// <summary>A classified CAD INSERT block reference (duct fittings/diffusers, pipe valves/pumps, or arch blocks).</summary>
+    public sealed class CadBlockRef
+    {
+        public string Name { get; set; } = "";
+        public double XMm { get; set; }
+        public double YMm { get; set; }
+        public string Layer { get; set; } = "";
+        /// <summary>duct-fitting | pipe-fitting | arch-block</summary>
+        public string Kind { get; set; } = "";
+    }
+
     /// <summary>One piece of CAD annotation text with its position in millimetres (source drawing units normalised).</summary>
     public sealed class LabelItem
     {
@@ -15,9 +80,21 @@ namespace FlowTrace.Core.Tags
         public double HeightMm { get; set; }
         public double RotationDeg { get; set; }
 
-        /// <summary>TEXT | MTEXT | ATTRIB | ATTDEF | MLEADER</summary>
+        /// <summary>TEXT | MTEXT | ATTRIB | ATTDEF | MLEADER | COMBINED</summary>
         public string Entity { get; set; } = "TEXT";
         public string BlockName { get; set; } = "";
+
+        /// <summary>
+        /// Arrowhead tip locations attached to this label (from MLEADER roots, classic LEADERs, or
+        /// verified loose polyline leaders). When present, tag matching pins to these tips instead
+        /// of guessing from text-box proximity.
+        /// </summary>
+        public List<LabelPoint> AnchorPoints { get; set; } = new List<LabelPoint>();
+
+        public bool HasAnchor
+        {
+            get { return AnchorPoints != null && AnchorPoints.Count > 0; }
+        }
 
         public bool HasText
         {
@@ -37,6 +114,13 @@ namespace FlowTrace.Core.Tags
         public string Units { get; set; } = "mm";    // units the coordinates were converted from
         public double UnitToMmFactor { get; set; } = 1;
         public List<LabelItem> Items { get; set; } = new List<LabelItem>();
+        public List<CadLeaderPath> LeaderPaths { get; set; } = new List<CadLeaderPath>();
+        public List<CadLineMeta> LineSemantics { get; set; } = new List<CadLineMeta>();
+        public List<CadHatchBox> HatchBoxes { get; set; } = new List<CadHatchBox>();
+        public List<CadArcMeta> Arcs { get; set; } = new List<CadArcMeta>();
+        public List<CadBlockRef> BlockRefs { get; set; } = new List<CadBlockRef>();
+        public int MultiLeaderArrowCount { get; set; }
+        public int LeaderPathCount { get; set; }
         public List<string> Warnings { get; set; } = new List<string>();
 
         public int Count

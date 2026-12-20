@@ -13,6 +13,20 @@ namespace FlowTrace.Core.Model
     }
 
     /// <summary>
+    /// The two raw CAD edge lines that formed a paired-edge centerline run.
+    /// Kept in memory so parallel single-line CHW pipes can be unpaired if distinct pipe tags hit each side.
+    /// </summary>
+    public sealed class RawEdgePair
+    {
+        public TracePoint A0 { get; set; }
+        public TracePoint A1 { get; set; }
+        public string LayerA { get; set; }
+        public TracePoint B0 { get; set; }
+        public TracePoint B1 { get; set; }
+        public string LayerB { get; set; }
+    }
+
+    /// <summary>
     /// One straight run of duct / chilled water pipe traced from the CAD overlay.
     /// Straight (not polyline) on purpose: it maps 1:1 onto a Revit duct or pipe element.
     /// </summary>
@@ -36,6 +50,45 @@ namespace FlowTrace.Core.Model
 
         /// <summary>0..1. Paired-edge centre lines score lower than genuine centre-line layers.</summary>
         public double Confidence { get; set; }
+
+        /// <summary>paired-edges | centre-line. Used during geometry-first tag matching and propagation.</summary>
+        public string Origin { get; set; } = "";
+
+        /// <summary>
+        /// DWG linetype enriched by DwgCompanionEngine (e.g. CONTINUOUS, DASHED, HIDDEN, CENTER).
+        /// Empty when unavailable (e.g. DXF/CSV tag source).
+        /// </summary>
+        public string LineTypeName { get; set; } = "";
+
+        /// <summary>
+        /// Active DWG ACI color index (1..255) enriched by DwgCompanionEngine. -1 when unavailable/true-color.
+        /// </summary>
+        public short ColorIndex { get; set; } = -1;
+
+        /// <summary>
+        /// True when DwgCompanionEngine or MepTopologyEngine flagged this run as likely architectural
+        /// background (hatched wall/column, gray halftone, door-swing leaf, arch block, column stub).
+        /// </summary>
+        public bool IsArchBackground { get; set; }
+
+        /// <summary>Explainable 0..100 HVAC likelihood score from MepTopologyEngine (-1 = not scored).</summary>
+        public int HvacScore { get; set; } = -1;
+
+        /// <summary>Human-readable evidence breakdown for HvacScore (e.g. "+25 duct block | +25 elbow").</summary>
+        public string HvacReason { get; set; } = "";
+
+        /// <summary>Active engineering feature keys used to train LearningStore on Approve/Exclude.</summary>
+        public List<string> HvacFeatures { get; set; } = new List<string>();
+
+        /// <summary>Nearby CAD INSERT block names (including custom firm blocks) for LearningStore.</summary>
+        public List<string> NearbyBlocks { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Underlying raw edge pairs when this segment came from paired-edge detection.
+        /// Kept only in memory so two parallel single-line CHW pipes can be unpaired if distinct
+        /// pipe tags sit on each side.
+        /// </summary>
+        internal List<RawEdgePair> SourceEdges { get; set; }
 
         public List<string> Flags { get; set; } = new List<string>();
         public string LevelName { get; set; }
@@ -139,6 +192,15 @@ namespace FlowTrace.Core.Model
                 SizeText = SizeText,
                 SizeSource = SizeSource,
                 Confidence = Confidence,
+                Origin = Origin,
+                LineTypeName = LineTypeName,
+                ColorIndex = ColorIndex,
+                IsArchBackground = IsArchBackground,
+                HvacScore = HvacScore,
+                HvacReason = HvacReason,
+                HvacFeatures = HvacFeatures == null ? new List<string>() : new List<string>(HvacFeatures),
+                NearbyBlocks = NearbyBlocks == null ? new List<string>() : new List<string>(NearbyBlocks),
+                SourceEdges = SourceEdges == null ? null : new List<RawEdgePair>(SourceEdges),
                 Flags = new List<string>(Flags),
                 LevelName = LevelName,
                 ZMm = ZMm,
@@ -212,7 +274,10 @@ namespace FlowTrace.Core.Model
         public const string SizeFromAspect = "height from aspect ratio";
         public const string SizeFromTag = "size from tag";
         public const string SizeByLeader = "size tag by leader";
+        public const string SizeByLeaderArrow = "matched by leader arrow";
         public const string SizeAtJoint = "size tag at joint";
+        public const string TagPropagated = "propagated from tagged run";
+        public const string ChwSideAssumed = "chw side defaulted to supply";
         public const string TypeMissing = "revit type missing";
         public const string SizeNotSettable = "size not settable";
         public const string AlreadyInModel = "already in model";

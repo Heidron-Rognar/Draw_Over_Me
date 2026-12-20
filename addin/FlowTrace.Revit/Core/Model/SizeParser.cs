@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -17,15 +17,58 @@ namespace FlowTrace.Core.Model
             @"(?<w>\d{2,4})\s*[xX×*]\s*(?<h>\d{2,4})",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-        // Ø150 / D150 / DN150 / 150DIA / 150 mm dia
+        // Ø150 / ∅400 / Φ400 / DN150 / DIA 400 / NB150 / D150 / 400 dia / 400 mm dia / 400Ø / 400 diameter
+        // Negative lookbehind on D/DN/DIA/NB prevents matching the D of "SAD 450" as a diameter.
         private static readonly Regex DiaPattern = new Regex(
-            @"(?:Ø|⌀|ø|DN|DIA\.?|D)\s*(?<d>\d{2,4})|(?<d>\d{2,4})\s*(?:mm)?\s*(?:Ø|⌀|ø|dia\.?)",
+            @"(?:Ø|⌀|ø|∅|Φ|φ|ϕ)\s*(?<d>\d{2,4})|(?<![A-Za-z])(?:DN|DIA\.?|NB)\s*(?<d>\d{2,4})|(?<![A-Za-z])D(?<d>\d{2,4})(?![A-Za-z0-9])|(?<d>\d{2,4})\s*(?:mm)?\s*(?:Ø|⌀|ø|∅|Φ|φ|ϕ|dia\.?|diameter)(?![A-Za-z])",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        // CHW / CHWP tags carry a pipe context even when written as "CHWP 400" without "dia" or Ø.
+        private static readonly Regex PipeTagHintPattern = new Regex(
+            @"(?<![A-Za-z])(?:CHWP[SR]?|CHW[SR]P|CHW-?P(?:-[SR]|\([SR]\))?|CHW-?[SR]|CHWS|CHWR|CHW|CWS|CWR)(?![A-Za-z])",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        // Glued prefixes directly before a size ("SAD450x200", "CHWP400", "CHWPØ400", "CHWS150").
+        private static readonly Regex GluedSystemPrefixPattern = new Regex(
+            @"(?<![A-Za-z])(?:CHWP[SR]?|CHW[SR]P|CHWS|CHWR|CHW|SAD|RAD|EAD)(?=(?:\d|Ø|⌀|ø|∅|Φ|φ|ϕ|DN|DIA))",
             RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         // Bare number, only trusted when the whole token is a size (e.g. layer "…-150").
         private static readonly Regex BarePattern = new Regex(
             @"(?:^|[^0-9])(?<d>\d{2,4})(?:$|[^0-9])",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        private static readonly Regex UnicodeEscapePattern = new Regex(
+            @"\\[uU]\+([0-9A-Fa-f]{4})",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        // Unmistakably architectural / structural / site / annotation words that appear next to
+        // AxB or mm numbers ("DOOR 900x2100", "BEAM 300x600", "200 THK WALL", "CHB 150", "FFL +3.200")
+        // so non-HVAC labels never turn into fake duct or CHWP tags.
+        private static readonly Regex NonHvacTagPattern = new Regex(
+            @"(?<![A-Za-z])(?:DOOR|DOORS|WINDOW|WINDOWS|GLAZ|GLAZING|LOUVER\s*DOOR|WALL|WALLS|CHB|CMU|CONC|CONCRETE|RC\s*WALL|GYPSUM|DRYWALL|PARTITION|BEAM|BEAMS|COLUMN|COLUMNS|COLS?|SLAB|FOOTING|FOUNDATION|STAIR|STAIRS|RAMP|THK|THICK|THICKNESS|FFL|SFL|SSL|TOS|TOC|BOS|BOC|SQM|SQ\.?\s*M|ROOM|OFFICE|TOILET|LOBBY|CORRIDOR|STORAGE|BALCONY|SCALE|ELEV\.?|GRID|FINISH|CEILING|CLG)(?![A-Za-z])",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        private static readonly Regex HvacKeepTagPattern = new Regex(
+            @"(?<![A-Za-z])(?:CHWP[SR]?|CHW[SR]P|CHW-?[PRS]|CHWS|CHWR|CHW|CWS|CWR|SAD|RAD|EAD|HVAC|DUCT|DUCTS|SUPPLY|RETURN|EXHAUST)(?![A-Za-z])",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// True when a label clearly describes architectural/structural/annotation elements (door,
+        /// window, wall thickness, beam, column, slab, room area) and carries NO HVAC system token.
+        /// </summary>
+        public static bool IsNonHvacTag(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+            if (HvacKeepTagPattern.IsMatch(text))
+            {
+                return false;
+            }
+            return NonHvacTagPattern.IsMatch(text);
+        }
 
         public sealed class SizeResult
         {
@@ -118,8 +161,9 @@ namespace FlowTrace.Core.Model
         }
 
         /// <summary>
-        /// Parses a size tag. Tags are noisier than layer names ("600W x 400H SUPPLY", "DN150 CHWS"),
-        /// so the cleanup is more aggressive before falling back to the shared parser.
+        /// Parses a size tag. Tags are noisier than layer names ("600W x 400H SUPPLY", "SAD 450 x 200",
+        /// "CHWP 400 dia", "CHWP Ø400", "DN150 CHWS"), so the cleanup is more aggressive before falling
+        /// back to the shared parser.
         /// </summary>
         public static SizeResult ParseTag(string text, bool prefersDiameter)
         {
@@ -129,19 +173,46 @@ namespace FlowTrace.Core.Model
                 return result;
             }
 
-            string cleaned = Regex.Replace(text, @"(?<=\d)\s*(?:mm|MM|Mm)(?![a-zA-Z])", " ");
+            // Decode AutoCAD escapes that can arrive via CSV or raw plain text.
+            string cleaned = DecodeUnicodeEscapes(text)
+                .Replace("%%c", "Ø").Replace("%%C", "Ø");
+
+            if (IsNonHvacTag(cleaned))
+            {
+                return result;
+            }
+
+            bool pipeHint = PipeTagHintPattern.IsMatch(cleaned);
+            bool effectivePipe = prefersDiameter || pipeHint;
+
+            cleaned = Regex.Replace(cleaned, @"(?<=\d)\s*(?:mm|MM|Mm)(?![a-zA-Z])", " ");
 
             // "600W x 400H" / "600 W x 400 H" - W/H are dimension markers, not names.
             cleaned = Regex.Replace(cleaned, @"(?<=\d)\s*[wW]\s*(?=[xX×*])", " ");
             cleaned = Regex.Replace(cleaned, @"(?<=\d)\s*[hH]\b", " ");
             cleaned = Regex.Replace(cleaned, @"(?<=\d)\s*[wW]\b", " ");
-            cleaned = Regex.Replace(cleaned, @"\b(?:supply|return|exhaust|s\/a|r\/a|e\/a|chws|chwr|chw|sad|rad|ead)\b",
+
+            // Strip compound/glued system tokens ("CHWP400", "CHWP(S)", "SAD450x200", "CHW-R").
+            cleaned = GluedSystemPrefixPattern.Replace(cleaned, " ");
+            cleaned = Regex.Replace(cleaned, @"\bchw-?p?\([sr]\)", " ", RegexOptions.IgnoreCase);
+            cleaned = Regex.Replace(cleaned,
+                @"\b(?:chwp-?s|chwp-?r|chw-?ps|chw-?pr|chw-?sp|chw-?rp|chw-?p|chw-?s|chw-?r|chwps|chwpr|chwsp|chwrp|chwp|chws|chwr|chw|cws|cwr)\b",
+                " ", RegexOptions.IgnoreCase);
+            cleaned = Regex.Replace(cleaned,
+                @"\b(?:supply|return|exhaust|sup|ret|exh|s\/a|r\/a|e\/a|sad|rad|ead|sa|ra|ea|duct|ducts|pipe|piping|chilled|water)\b",
                 " ", RegexOptions.IgnoreCase);
 
-            SizeResult direct = Parse(cleaned, prefersDiameter);
+            // Unwrap parentheses around sizes such as "CHWP (400 dia)" or "SAD (450 x 200)".
+            cleaned = cleaned.Replace('(', ' ').Replace(')', ' ');
+
+            SizeResult direct = Parse(cleaned, effectivePipe);
             if (!direct.IsEmpty)
             {
                 direct.Text = text;
+                if (pipeHint && direct.DiameterMm.HasValue && !direct.RectHint)
+                {
+                    direct.DiameterHint = true;
+                }
                 return direct;
             }
 
@@ -162,7 +233,7 @@ namespace FlowTrace.Core.Model
                 }
             }
 
-            if (numbers.Count >= 2)
+            if (numbers.Count >= 2 && !effectivePipe)
             {
                 result.WidthMm = Math.Max(numbers[0], numbers[1]);
                 result.HeightMm = Math.Min(numbers[0], numbers[1]);
@@ -177,6 +248,23 @@ namespace FlowTrace.Core.Model
                 result.DiameterHint = true;
             }
             return result;
+        }
+
+        private static string DecodeUnicodeEscapes(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf("\\U+", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                return text;
+            }
+            return UnicodeEscapePattern.Replace(text, delegate(Match match)
+            {
+                int code;
+                if (int.TryParse(match.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code))
+                {
+                    return ((char)code).ToString();
+                }
+                return match.Value;
+            });
         }
 
         private static bool TryParseMm(string raw, out double mm)
@@ -212,6 +300,8 @@ namespace FlowTrace.Core.Model
             {
                 segment.Shape = DuctShape.Round;
                 segment.DiameterMm = size.DiameterMm ?? size.WidthMm;
+                segment.WidthMm = null;
+                segment.HeightMm = null;
                 return;
             }
             if (size.WidthMm.HasValue && size.HeightMm.HasValue)
@@ -224,11 +314,14 @@ namespace FlowTrace.Core.Model
                 if (round)
                 {
                     segment.DiameterMm = size.WidthMm;
+                    segment.WidthMm = null;
+                    segment.HeightMm = null;
                 }
                 else
                 {
                     segment.WidthMm = size.WidthMm;
                     segment.HeightMm = size.HeightMm;
+                    segment.DiameterMm = null;
                 }
                 return;
             }
@@ -236,6 +329,8 @@ namespace FlowTrace.Core.Model
             {
                 segment.Shape = DuctShape.Round;
                 segment.DiameterMm = size.DiameterMm;
+                segment.WidthMm = null;
+                segment.HeightMm = null;
             }
         }
     }

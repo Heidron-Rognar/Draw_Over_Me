@@ -88,6 +88,14 @@ export interface PreviewSegment {
   /** rule | guess | tag | none - where the system came from (schema v4). */
   systemSource?: string;
   confidence: number;
+  /** Explainable 0..100 HVAC likelihood score (-1 when not computed). */
+  hvacScore?: number;
+  /** Human-readable breakdown behind hvacScore. */
+  hvacReason?: string;
+  /** Active engineering feature keys used for local self-learning. */
+  hvacFeatures?: string[];
+  /** Nearby CAD INSERT block names for learning custom firm blocks. */
+  nearbyBlocks?: string[];
   flags: string[];
   state: SegmentState;
   elementId?: string | null;
@@ -120,9 +128,11 @@ export interface PreviewSettings {
   tagSource?: string;
   tagAlignment?: string;
   systemDetectionEnabled?: boolean;
+  /** True when geometry + tags ran first and layer rules were secondary (schema v5). */
+  geometryFirst?: boolean;
 }
 
-/** How the drawing's size tags were read and placed (schema v3). */
+/** How the drawing's size tags were read and placed (schema v3–v5). */
 export interface PreviewTagInfo {
   sourceFile: string;
   kind?: string;
@@ -135,8 +145,36 @@ export interface PreviewTagInfo {
   unmatched?: number;
   conflicts?: number;
   matchRate?: number;
-  /** Runs whose system was read from a tag's text ("600x400 SAD", "DN150 CHWS"). */
+  /** Runs whose system was read from a tag's text ("SAD 450 x 200", "CHWP 400 dia", "DN150 CHWS"). */
   systemsFromTag?: number;
+  /** Connected untagged runs that inherited system and size from a tagged neighbor. */
+  propagated?: number;
+  /** CHW/CHWP tags with no supply/return marker that defaulted to CHW - Supply. */
+  chwSideAssumedCount?: number;
+  /** Geometry-first mode: untagged paired background runs dropped (e.g. walls). */
+  untaggedPairsDropped?: number;
+  /** Geometry-first mode: untagged single-line background runs dropped (e.g. grids/walls). */
+  untaggedLinesDropped?: number;
+  /** Runs pinned directly by MLEADER, classic LEADER, or polyline-leader arrowhead tips. */
+  matchedByLeaderArrow?: number;
+  /** Segments enriched with DWG linetype/color semantics via DwgCompanionEngine. */
+  semanticsEnriched?: number;
+  /** Concentric duct elbow arc pairs detected from the CAD file. */
+  concentricElbows?: number;
+  /** Tapered duct reducer fittings detected between collinear paired ducts. */
+  ductReducers?: number;
+  /** Runs anchored by classified HVAC INSERT blocks. */
+  hvacBlocksMatched?: number;
+  /** Door-swing leaf lines filtered out using unpaired arcs. */
+  doorLeavesRejected?: number;
+  /** Isolated square paired-edge stubs flagged as suspected structural columns. */
+  columnStubsFlagged?: number;
+  /** Crowded-corridor tag conflicts resolved via global Hungarian assignment. */
+  globalSwapsResolved?: number;
+  /** Runs adjusted using the local self-learning memory (learning.json). */
+  learnedMemoryHits?: number;
+  /** Runs boosted by two-pass in-drawing style calibration. */
+  styleCalibrationHits?: number;
   /** Candidate runs left out because their tag did not name a system. */
   droppedCandidates?: number;
   /** Layers whose system was detected without a rule. */
@@ -237,15 +275,15 @@ export interface SystemSourceMeta {
   hint: string;
 }
 
-/** Where a run's system came from (schema v4). Missing = a layer rule. */
+/** Where a run's system came from (schema v4–v5). Missing = a secondary layer rule. */
 export function systemSourceMeta(source?: string): SystemSourceMeta {
   switch (source) {
     case "guess":
       return { label: "name guess", tone: "amber", hint: "Guessed from the layer name - flagged, not a rule" };
     case "tag":
-      return { label: "tag text", tone: "emerald", hint: "Read from the size tag's own text (e.g. 600x400 SAD)" };
+      return { label: "tag text", tone: "emerald", hint: "Read from a drawing tag (e.g. SAD 450 x 200, CHWP 400 dia / Ø400)" };
     case "rule":
-      return { label: "layer rule", tone: "slate", hint: "Matched a layer rule in the config" };
+      return { label: "layer rule", tone: "slate", hint: "Matched an optional layer rule in the config" };
     default:
       return { label: "not set", tone: "slate", hint: "No system - the run is not traced" };
   }

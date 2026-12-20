@@ -175,7 +175,7 @@ namespace FlowTrace.Core.Model
             {
                 return None;
             }
-            if (segment.HasFlag(SegmentFlags.SystemFromTag))
+            if (segment.HasFlag(SegmentFlags.SystemFromTag) || segment.HasFlag(SegmentFlags.TagPropagated))
             {
                 return Tag;
             }

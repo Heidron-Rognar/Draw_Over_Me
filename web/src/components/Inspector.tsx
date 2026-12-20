@@ -99,6 +99,27 @@ export function Inspector({ segment, state, onState, onSize, onClose }: Inspecto
           </div>
         </div>
 
+        {typeof segment.hvacScore === "number" && segment.hvacScore >= 0 && (
+          <div className="rounded-md border border-slate-800 bg-slate-900/60 p-2">
+            <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-500">
+              <span>HVAC score</span>
+              <span className="font-mono text-slate-300">{segment.hvacScore}/100</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${Math.min(100, Math.max(0, segment.hvacScore))}%`,
+                  background: segment.hvacScore >= 70 ? "#38bdf8" : segment.hvacScore >= 45 ? "#fbbf24" : "#fb7185",
+                }}
+              />
+            </div>
+            {segment.hvacReason && (
+              <p className="mt-1.5 text-[10.5px] leading-snug text-slate-400">{segment.hvacReason}</p>
+            )}
+          </div>
+        )}
+
         {segment.flags.length > 0 && (
           <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-2">
             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-amber-300/90">Flags</div>

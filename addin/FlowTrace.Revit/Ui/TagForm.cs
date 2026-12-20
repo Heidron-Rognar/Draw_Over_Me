@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -231,6 +231,9 @@ namespace FlowTrace.Ui
             Button test = MakeButton("Test", RunTest);
             test.Width = 110;
 
+            Button resetMemory = MakeButton("Reset memory", ResetLearningMemory);
+            resetMemory.Width = 120;
+
             Button okButton = MakeButton("Save and preview", Save);
             okButton.Width = 150;
 
@@ -259,10 +262,34 @@ namespace FlowTrace.Ui
                 AutoSize = true
             };
             left.Controls.Add(test);
+            left.Controls.Add(resetMemory);
 
             panel.Controls.Add(right);
             panel.Controls.Add(left);
             return panel;
+        }
+
+        private void ResetLearningMemory(object sender, EventArgs e)
+        {
+            string summary = LearningStore.Summarize(LearningStore.Load());
+            if (string.IsNullOrEmpty(summary))
+            {
+                MessageBox.Show(this, "No learning memory has been recorded yet (" + LearningStore.DefaultPath + ").",
+                    "FlowTrace - learning memory", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            DialogResult answer = MessageBox.Show(
+                this,
+                "Clear your local learning memory (" + summary + ")?\n\nFile: " + LearningStore.DefaultPath,
+                "FlowTrace - reset learning memory",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+            if (answer == DialogResult.Yes)
+            {
+                LearningStore.Reset();
+                MessageBox.Show(this, "Learning memory cleared.", "FlowTrace - learning memory",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
         }
 
         private static Button MakeButton(string text, EventHandler onClick)
@@ -382,9 +409,8 @@ namespace FlowTrace.Ui
                     trial.Tags.SourceFile = "";
                 }
 
-                Dictionary<string, LayerHint> hints = TagPipeline.HintLayers(trial, _scan);
-                TraceOutcome trace = TraceEngine.Run(_doc, _scan, trial, hints);
-                TagMatchSummary summary = TagPipeline.Apply(trial, _scan, trace);
+                TagMatchSummary summary;
+                TraceOutcome trace = TraceEngine.RunWithTags(_doc, _scan, trial, out summary);
 
                 StringBuilder text = new StringBuilder();
                 if (summary == null)
@@ -437,8 +463,61 @@ namespace FlowTrace.Ui
                 if (summary != null && summary.SystemsFromTag > 0)
                 {
                     text.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                        "Systems from tag text: {0} run(s) - a tag naming a system (e.g. '600x400 SAD') set it.",
+                        "Systems from tag text: {0} run(s) - e.g. 'SAD 450 x 200', 'CHWP 400 dia', 'DN150 CHWS'.",
                         summary.SystemsFromTag));
+                }
+                if (summary != null && summary.MatchedByLeaderArrow > 0)
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Matched via leader arrow tips: {0} run(s) (MLEADER / LEADER / dogleg polyline).",
+                        summary.MatchedByLeaderArrow));
+                }
+                if (summary != null && summary.SemanticsEnriched > 0)
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "DWG line semantics attached (linetype/color): {0} run(s).",
+                        summary.SemanticsEnriched));
+                }
+                if (summary != null && (summary.ConcentricElbows > 0 || summary.DuctReducers > 0 || summary.HvacBlocksMatched > 0))
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "MEP topology: {0} concentric elbow(s), {1} reducer(s), {2} HVAC block hit(s).",
+                        summary.ConcentricElbows, summary.DuctReducers, summary.HvacBlocksMatched));
+                }
+                if (summary != null && (summary.DoorLeavesRejected > 0 || summary.ColumnStubsFlagged > 0))
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Anti-wall filters: {0} door leaf(s), {1} column stub(s) flagged.",
+                        summary.DoorLeavesRejected, summary.ColumnStubsFlagged));
+                }
+                if (summary != null && summary.GlobalSwapsResolved > 0)
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Global matcher: {0} crowded-corridor swap(s) resolved.",
+                        summary.GlobalSwapsResolved));
+                }
+                string memSummary = LearningStore.Summarize(LearningStore.Load());
+                if (!string.IsNullOrEmpty(memSummary))
+                {
+                    text.AppendLine("Learning memory: " + memSummary + ".");
+                }
+                if (summary != null && (summary.LearnedMemoryHits > 0 || summary.StyleCalibrationHits > 0))
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Applied: {0} run(s) from memory, {1} from drawing style.",
+                        summary.LearnedMemoryHits, summary.StyleCalibrationHits));
+                }
+                if (summary != null && summary.Propagated > 0)
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Propagated onto {0} connected untagged run(s).",
+                        summary.Propagated));
+                }
+                if (summary != null && (summary.UntaggedPairsDropped > 0 || summary.UntaggedLinesDropped > 0))
+                {
+                    text.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Background skipped: {0} untagged paired run(s), {1} untagged line(s).",
+                        summary.UntaggedPairsDropped, summary.UntaggedLinesDropped));
                 }
 
                 _result.Text = text.ToString();

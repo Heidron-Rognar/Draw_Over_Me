@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Autodesk.Revit.UI;
 
 namespace FlowTrace.Ribbon
@@ -28,18 +28,18 @@ namespace FlowTrace.Ribbon
             }
 
             AddPanel(application, TracePanel,
-                MakeButton("FlowTraceScan", "Scan\nCAD", assemblyPath, "FlowTrace.Commands.ScanCommand",
-                    "Read imported / linked CAD",
-                    "Finds every ImportInstance and every curve in it. Layers, counts and warnings only - nothing is modified."),
-                MakeButton("FlowTraceMap", "Layer\nmapping", assemblyPath, "FlowTrace.Commands.MappingCommand",
-                    "Map CAD layers to systems",
-                    "Decides which layer becomes supply duct, return duct, exhaust, CHW supply or CHW return. Saved as exact-match rules in the config."),
+                MakeButton("FlowTraceScan", "Scan &\nDetect", assemblyPath, "FlowTrace.Commands.ScanCommand",
+                    "Detect imported DWG, duct/CHWP geometry and tags",
+                    "Finds the imported or linked DWG, detects duct-like (paired edges) and pipe-like (single-line) geometry across all layers, reads tags (e.g. SAD 450 x 200, CHWP 400 dia / Ø400), and prepares runs to draw. Layers are optional."),
                 MakeButton("FlowTraceTags", "Size\ntags", assemblyPath, "FlowTrace.Commands.TagsCommand",
-                    "Sizes from the drawing's tags",
-                    "Reads duct and pipe size tags straight from the linked DWG (no DXF export needed; DXF and CSV also work) and joins them to the traced runs by position. A tag beats a layer rule; an unreadable tag stays flagged."),
+                    "Tags and sizes from the drawing",
+                    "Reads duct and pipe tags straight from the linked or imported DWG (DXF and CSV also work) and joins them to the detected geometry by position. Test the match before drawing."),
                 MakeButton("FlowTracePreview", "Preview", assemblyPath, "FlowTrace.Commands.PreviewCommand",
-                    "Trace the CAD and review",
-                    "Extracts centre lines (single-line or paired-edge drawings), snaps, merges and writes preview.json for the review page. Nothing is written to the model until you approve a build."));
+                    "Re-trace and write preview.json",
+                    "Detects geometry and tags (layers are secondary), snaps, merges and writes preview.json for the review page. Nothing is written to the model until you confirm a build."),
+                MakeButton("FlowTraceMap", "Layer\nmapping\n(optional)", assemblyPath, "FlowTrace.Commands.MappingCommand",
+                    "Optional secondary layer rules and tolerances",
+                    "Secondary fallback when tags are missing or ambiguous, plus geometry tolerances and workflow mode (geometry + tags first vs layer rules first)."));
 
             AddPanel(application, OutputPanel,
                 MakeButton("FlowTraceBuild", "Build", assemblyPath, "FlowTrace.Commands.BuildCommand",

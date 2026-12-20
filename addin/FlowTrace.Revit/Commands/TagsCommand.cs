@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -42,31 +42,7 @@ namespace FlowTrace.Commands
                     return Result.Cancelled;
                 }
 
-                using (TagForm form = new TagForm(doc, scan, config))
-                {
-                    if (form.ShowDialog() != System.Windows.Forms.DialogResult.OK)
-                    {
-                        return Result.Cancelled;
-                    }
-
-                    FlowTraceConfig updated = form.Config;
-                    string sourcePath = Session.ConfigInfo == null ? null : Session.ConfigInfo.SourcePath;
-                    ConfigStore.Save(updated, sourcePath, doc.PathName);
-                    string savedTo = sourcePath ?? ConfigStore.ProjectConfigPath(doc.PathName) ?? ConfigStore.UserConfigPath;
-                    Session.SetConfig(doc, updated, savedTo);
-                    Log.Info("Size tag settings saved to " + savedTo);
-
-                    if (!scan.HasGeometry)
-                    {
-                        Dialogs.Info("FlowTrace - size tags",
-                            "Settings saved to:\r\n" + savedTo + "\r\n\r\n"
-                            + "This view has no traced geometry yet, so nothing was previewed. "
-                            + "Link the duct/pipe drawing, map its layers, then run Preview.");
-                        return Result.Succeeded;
-                    }
-
-                    return PreviewCommand.RunPreview(doc, updated, true);
-                }
+                return OpenTags(doc, scan, config);
             }
             catch (Exception ex)
             {
@@ -74,6 +50,35 @@ namespace FlowTrace.Commands
                 message = ex.Message;
                 Dialogs.Error("FlowTrace - size tags", ex.Message);
                 return Result.Failed;
+            }
+        }
+
+        public static Result OpenTags(Document doc, ScanResult scan, FlowTraceConfig config)
+        {
+            using (TagForm form = new TagForm(doc, scan, config))
+            {
+                if (form.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+                {
+                    return Result.Cancelled;
+                }
+
+                FlowTraceConfig updated = form.Config;
+                string sourcePath = Session.ConfigInfo == null ? null : Session.ConfigInfo.SourcePath;
+                ConfigStore.Save(updated, sourcePath, doc.PathName);
+                string savedTo = sourcePath ?? ConfigStore.ProjectConfigPath(doc.PathName) ?? ConfigStore.UserConfigPath;
+                Session.SetConfig(doc, updated, savedTo);
+                Log.Info("Size tag settings saved to " + savedTo);
+
+                if (!scan.HasGeometry)
+                {
+                    Dialogs.Info("FlowTrace - size tags",
+                        "Settings saved to:\r\n" + savedTo + "\r\n\r\n"
+                        + "This view has no traced geometry yet, so nothing was previewed. "
+                        + "Link or import the duct/pipe drawing, then run Scan & Detect.");
+                    return Result.Succeeded;
+                }
+
+                return PreviewCommand.RunPreview(doc, updated, true);
             }
         }
     }

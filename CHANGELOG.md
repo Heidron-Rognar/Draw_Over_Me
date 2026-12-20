@@ -5,6 +5,82 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
 ## Unreleased
 
 ### Added
+- **Offline DWG + Leader companion engine (`DwgCompanionEngine`).**
+  - `DwgLabelReader` now extracts all `MLEADER` arrowhead tip coordinates (`LeaderRoots` → `Lines` →
+    `Points`, supporting multi-arrow multileaders), classic `LEADER` entities (also in
+    `DxfLabelReader`), loose non-closed `LINE` / `LwPolyline` / `Polyline2D` / `Polyline3D` dogleg
+    leader chains (up to 3 hops), and DWG linetype/color/lineweight metadata dropped by Revit's
+    `ImportInstance`.
+  - `TagMatcher` prioritizes explicit arrow tips (`mleader` → `leader` → `polyline-leader` →
+    text proximity), splits parallel CHWS/CHWR pairs using arrow tips when available, adds
+    text-rotation alignment disambiguation for crowded corridors plus a soft `CENTER` linetype
+    boost for single-line pipes, and flags arrow-pinned runs with `matched by leader arrow`.
+  - `SystemDetector.CanPropagate` refuses to bleed tags across conflicting DWG linetypes
+    (`CONTINUOUS` vs `DASHED`/`HIDDEN`) or distinct active ACI colors.
+  - **Bundled pure-C# smart detection engines (zero extra NuGet packages, offline, in-process).**
+    - **`MepTopologyEngine` (MEP Topology & Fittings):** reads `ARC` entities (DWG) and classified
+      `INSERT` block names (DWG & DXF) to detect concentric duct elbows, tapered duct reducers
+      between collinear paired runs, door-swing arcs (demoting door leaves), square isolated
+      column-like stubs, and connected HVAC run networks.
+    - **HVAC Block Anchor Engine:** recognizes diffusers, grilles, dampers (`VCD`/`FD`/`MSD`),
+      `VAV`/`FCU`/`AHU`, valves, strainers, and pumps (`duct-fitting` / `pipe-fitting`) vs doors,
+      furniture, sanitary fixtures, columns, and titleblocks (`arch-block`).
+    - **`GlobalAssignment` (Global Bipartite Tag Matcher):** replaces greedy tag-to-run pairing
+      with an exact 1-based Kuhn–Munkres / Hungarian minimum-cost solver per connected conflict
+      cluster (per anchor-priority tier, `mleader` → `leader` → `polyline-leader` → text),
+      resolving crossed parallel-duct/pipe tags while preserving single-tag ambiguity checks.
+    - **Explainable 0–100 Duct-vs-Wall Scorer:** stores `HvacScore` and a human-readable
+      `HvacReason` breakdown on every `CadSegment` and `PreviewSegment` and surfaces it in
+      `ScanCommand`, `TagForm`, and the web review `Inspector`.
+    - **`LearningStore` (simple local self-learning + in-drawing style calibration):** stores
+      your Approve / Exclude decisions from `decisions.json` in a plain readable JSON file
+      (`%AppData%\FlowTrace\learning.json`, also picking up a shared `learning.json` in a project
+      folder when you deploy to a team later). Remembers layer and custom `INSERT` block votes
+      (requires >= 2 votes and >= 70% agreement before firing), nudges per-feature `HvacScore`
+      weights via capped L2-regularized online logistic updates, deduplicates re-applied decisions,
+      and runs a two-pass in-drawing style calibration from arrow-pinned / tag-confirmed runs.
+      Includes a **Reset memory** button in `TagForm`.
+  - **Architectural / non-HVAC exclusion hardening.**
+    - `CenterlineBuilder.BuildAllEdges` skips unmistakably non-HVAC architectural/structural/
+      annotation layers (`A-WALL*`, `A-DOOR*`, `A-FURN*`, `S-GRID*`, `S-COL*`, `S-BEAM*`,
+      `DEFPOINTS`, `*HATCH*`, `*TITLE*`, etc.) unless the layer carries an HVAC hint or an explicit
+      rule maps it to a system (layer `0` is never skipped). `AssignPartners` prefers same-layer
+      pairs over cross-layer pairs when widths are close.
+    - `SizeParser.IsNonHvacTag` rejects door, window, wall-thickness, CHB, beam, column, slab, FFL/
+      SFL, and room-area labels that contain no HVAC system token.
+    - `DwgLabelReader` collects wall/column-sized `HATCH` bounds (skipping whole-floor slabs);
+      `DwgCompanionEngine` marks hatched paired runs and gray halftone (`ACI 8, 9, 250–254`)
+      non-HVAC layers as `IsArchBackground`. `TagMatcher.GeometryAffinityTier` demotes them (`+2`
+      tiers unless an explicit arrow points at them) and separates `WidthMm` (`tier 0`) from
+      `HeightMm` (`tier 1`) so a 200 mm wall cannot tie with a 450 x 200 duct.
+    - `SystemDetector.CanPropagate` never propagates onto `IsArchBackground` runs and restricts
+      `HeightMm` matching strictly to collinear continuations (fixing perpendicular 200 mm walls
+      inheriting `SAD 450 x 200`). `ApplySecondaryLayerRules` drops untagged `IsArchBackground` runs.
+  - Added `MatchedByLeaderArrow` and `SemanticsEnriched` counters to `TagMatchSummary`,
+    `PreviewTagInfo`, `ScanCommand`, `TagForm`, and the web review page.
+- **Geometry + tag-first primary workflow (schema v5).** FlowTrace now detects duct-like paired
+  parallel edges (including elongated rectangles) and pipe-like single lines across **all** layers
+  regardless of CAD layer names (`detection.geometryFirst = true`), using an angle-bucketed
+  sweep-and-prune matcher (`CenterlineBuilder.BuildAllEdges` + `PairGeometryFirst`).
+- **Tag parsing, combining, unpairing, and propagation.**
+  - Expanded `SizeParser`, `DxfLabelReader`, and `SystemDetector` for `\U+XXXX` / `%%c` diameter
+    escapes, `400 dia` / `Ø400`, glued prefixes (`SAD450x200`), and `CHWP` (defaults to CHW - Supply
+    with a `chw side defaulted to supply` flag when no supply/return marker is present).
+  - `TagMatcher.ApplyGeometryFirst` combines adjacent split system + size labels, unpairs parallel
+    CHWS/CHWR lines before matching pipe tags, scores by edge-adjusted distance + geometry affinity,
+    and updates `TagMatchSummary` with `Propagated`, `ChwSideAssumedCount`, `UntaggedPairsDropped`,
+    and `UntaggedLinesDropped`.
+  - `SystemDetector.PropagateTagsAlongRuns` propagates directly matched tags onto connected matching
+    elbows/continuations (up to `detection.maxPropagationHops`, default 12).
+  - `SystemDetector.ApplySecondaryLayerRules` applies layer rules only as a fallback and skips
+    untagged background walls/grids when `detection.requireTagOrRule = true`.
+- **Direct Scan & Detect flow.** The ribbon is now `Scan & Detect → Size tags → Preview → Layer mapping (optional)`.
+  `ScanCommand` detects geometry and tags right away and offers **Draw ducts & pipes** without
+  forcing layer mapping first. `MappingForm` adds a **Workflow** dropdown (`geometry + tags first` /
+  `layer rules first`) plus switches for propagation and skipping untagged background geometry.
+- **Review page schema v5 support (`web/`).** Added `geometryFirst`, `propagated`,
+  `chwSideAssumedCount`, `untaggedPairsDropped`, and `untaggedLinesDropped` to `PreviewSettings` /
+  `PreviewTagInfo`, marked CAD layers as optional, and updated help/footer text.
 - **The updater can track `main` instead of releases.** `Update-FlowTrace.cmd --source` (and the
   Start-menu **Update FlowTrace** shortcut, which now passes it) checks `origin/main` for new
   commits and, on **Y**, pulls, rebuilds with dotnet and deploys - no release needed. Requires git
