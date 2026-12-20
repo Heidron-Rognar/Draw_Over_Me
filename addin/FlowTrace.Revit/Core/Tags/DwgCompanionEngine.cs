@@ -446,7 +446,7 @@ namespace FlowTrace.Core.Tags
                             {
                                 continue;
                             }
-                            double distMm = GeometryMath.PointToSegmentMm2D(segMid, item.A, item.B);
+                            double distMm = TracePoint.FeetToMm(GeometryMath.PointToSegmentDistance(segMid, item.A, item.B));
                             if (distMm > offsetLimitMm)
                             {
                                 continue;
@@ -716,7 +716,7 @@ namespace FlowTrace.Core.Tags
                 double hitLimitMm = isPaired
                     ? Math.Max(220.0, (seg.WidthMm ?? 400.0) * 0.5 + 180.0)
                     : 220.0;
-                double distMm = GeometryMath.PointToSegmentMm2D(tipFt, seg.Start, seg.End);
+                double distMm = TracePoint.FeetToMm(GeometryMath.PointToSegmentDistance(tipFt, seg.Start, seg.End));
                 if (distMm > hitLimitMm)
                 {
                     continue;

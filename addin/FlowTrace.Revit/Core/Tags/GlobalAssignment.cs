@@ -17,6 +17,17 @@ namespace FlowTrace.Core.Tags
             public int TagIndex;
             public int SegmentIndex;
             public double Cost;
+
+            public Edge()
+            {
+            }
+
+            public Edge(int tagIndex, int segmentIndex, double cost)
+            {
+                TagIndex = tagIndex;
+                SegmentIndex = segmentIndex;
+                Cost = cost;
+            }
         }
 
         /// <summary>

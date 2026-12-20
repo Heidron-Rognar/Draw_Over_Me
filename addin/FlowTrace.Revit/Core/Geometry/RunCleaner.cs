@@ -326,12 +326,10 @@ namespace FlowTrace.Core.Geometry
             }
             bool tag = false;
             bool guessed = false;
-            bool hinted = false;
             foreach (string flag in run.Flags)
             {
                 if (flag == SegmentFlags.SystemFromTag) tag = true;
                 else if (flag == SegmentFlags.SystemGuessed) guessed = true;
-                else if (flag == SegmentFlags.SystemHinted) hinted = true;
             }
             if (tag)
             {

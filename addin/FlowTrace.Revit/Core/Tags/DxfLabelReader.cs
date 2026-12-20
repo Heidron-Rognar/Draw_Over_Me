@@ -140,9 +140,9 @@ namespace FlowTrace.Core.Tags
                 label.YMm *= factor;
                 label.HeightMm *= factor;
             }
-            foreach (CadLeaderPath path in leaderPaths)
+            foreach (CadLeaderPath leaderPath in leaderPaths)
             {
-                foreach (LabelPoint vertex in path.Vertices)
+                foreach (LabelPoint vertex in leaderPath.Vertices)
                 {
                     vertex.XMm *= factor;
                     vertex.YMm *= factor;

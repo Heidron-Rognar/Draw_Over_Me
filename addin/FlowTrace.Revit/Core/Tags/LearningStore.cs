@@ -186,7 +186,7 @@ namespace FlowTrace.Core.Tags
 
             HashSet<string> seen = new HashSet<string>(memory.RecordedKeys, StringComparer.OrdinalIgnoreCase);
             string previewKey = string.IsNullOrWhiteSpace(decisions.PreviewId)
-                ? (preview.PreviewId ?? "")
+                ? ((preview.Document == null ? "" : (preview.Document.Title ?? "")) + "@" + (preview.GeneratedUtc ?? ""))
                 : decisions.PreviewId;
             int learned = 0;
 

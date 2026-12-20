@@ -120,28 +120,28 @@ namespace FlowTrace.Core.Tags
             }
 
             List<CadLeaderPath> scaledLeaders = new List<CadLeaderPath>(leaderPaths.Count);
-            foreach (CadLeaderPath path in leaderPaths)
+            foreach (CadLeaderPath leaderPath in leaderPaths)
             {
-                if (path == null || path.Vertices == null || path.Vertices.Count < 2)
+                if (leaderPath == null || leaderPath.Vertices == null || leaderPath.Vertices.Count < 2)
                 {
                     continue;
                 }
                 double totalMm = 0;
-                for (int i = 0; i < path.Vertices.Count; i++)
+                for (int i = 0; i < leaderPath.Vertices.Count; i++)
                 {
-                    path.Vertices[i].XMm *= factor;
-                    path.Vertices[i].YMm *= factor;
+                    leaderPath.Vertices[i].XMm *= factor;
+                    leaderPath.Vertices[i].YMm *= factor;
                     if (i > 0)
                     {
-                        double dx = path.Vertices[i].XMm - path.Vertices[i - 1].XMm;
-                        double dy = path.Vertices[i].YMm - path.Vertices[i - 1].YMm;
+                        double dx = leaderPath.Vertices[i].XMm - leaderPath.Vertices[i - 1].XMm;
+                        double dy = leaderPath.Vertices[i].YMm - leaderPath.Vertices[i - 1].YMm;
                         totalMm += Math.Sqrt(dx * dx + dy * dy);
                     }
                 }
-                bool isExplicitLeader = string.Equals(path.Kind, "LEADER", StringComparison.OrdinalIgnoreCase);
+                bool isExplicitLeader = string.Equals(leaderPath.Kind, "LEADER", StringComparison.OrdinalIgnoreCase);
                 if (isExplicitLeader || (totalMm >= 30.0 && totalMm <= 20000.0))
                 {
-                    scaledLeaders.Add(path);
+                    scaledLeaders.Add(leaderPath);
                 }
             }
 
