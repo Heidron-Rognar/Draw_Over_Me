@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Autodesk.Revit.DB;
@@ -38,7 +38,8 @@ namespace FlowTrace.Core
                     SizeTagsEnabled = config.Tags != null && config.Tags.Enabled,
                     TagSource = config.Tags == null ? "" : (config.Tags.SourceFile ?? ""),
                     TagAlignment = config.Tags == null ? "" : (config.Tags.Alignment ?? ""),
-                    SystemDetectionEnabled = config.Detection == null || config.Detection.Enabled
+                    SystemDetectionEnabled = config.Detection == null || config.Detection.Enabled,
+                    GeometryFirst = config.Detection == null || (config.Detection.Enabled && config.Detection.GeometryFirst)
                 }
             };
 
@@ -92,6 +93,10 @@ namespace FlowTrace.Core
                     SizeText = segment.SizeText ?? "",
                     SizeSource = segment.SizeSource ?? "",
                     Confidence = Math.Round(segment.Confidence, 2),
+                    HvacScore = segment.HvacScore,
+                    HvacReason = segment.HvacReason ?? "",
+                    HvacFeatures = segment.HvacFeatures == null ? new List<string>() : new List<string>(segment.HvacFeatures),
+                    NearbyBlocks = segment.NearbyBlocks == null ? new List<string>() : new List<string>(segment.NearbyBlocks),
                     SystemSource = SystemSources.Of(segment),
                     Flags = new List<string>(segment.Flags),
                     State = segment.State,
@@ -223,6 +228,20 @@ namespace FlowTrace.Core
                     Conflicts = outcome.Tags.Conflicts,
                     MatchRate = Math.Round(outcome.Tags.MatchRate, 3),
                     SystemsFromTag = outcome.Tags.SystemsFromTag,
+                    Propagated = outcome.Tags.Propagated,
+                    ChwSideAssumedCount = outcome.Tags.ChwSideAssumedCount,
+                    UntaggedPairsDropped = outcome.Tags.UntaggedPairsDropped,
+                    UntaggedLinesDropped = outcome.Tags.UntaggedLinesDropped,
+                    MatchedByLeaderArrow = outcome.Tags.MatchedByLeaderArrow,
+                    SemanticsEnriched = outcome.Tags.SemanticsEnriched,
+                    ConcentricElbows = outcome.Tags.ConcentricElbows,
+                    DuctReducers = outcome.Tags.DuctReducers,
+                    HvacBlocksMatched = outcome.Tags.HvacBlocksMatched,
+                    DoorLeavesRejected = outcome.Tags.DoorLeavesRejected,
+                    ColumnStubsFlagged = outcome.Tags.ColumnStubsFlagged,
+                    GlobalSwapsResolved = outcome.Tags.GlobalSwapsResolved,
+                    LearnedMemoryHits = outcome.Tags.LearnedMemoryHits,
+                    StyleCalibrationHits = outcome.Tags.StyleCalibrationHits,
                     DroppedCandidates = outcome.Tags.DroppedCandidates,
                     DetectedLayers = detectedLayers,
                     Notes = new List<string>(outcome.Tags.Notes ?? new List<string>())
@@ -231,6 +250,10 @@ namespace FlowTrace.Core
                 if (outcome.Tags.SystemsFromTag > 0)
                 {
                     preview.Notes.Add(outcome.Tags.SystemsFromTag + " run(s) got their system from a size tag that names it; flagged 'system from tag'.");
+                }
+                if (outcome.Tags.ChwSideAssumedCount > 0)
+                {
+                    preview.Notes.Add(outcome.Tags.ChwSideAssumedCount + " CHW/CHWP tag(s) did not specify supply or return and defaulted to CHW - Supply (flagged 'chw side defaulted to supply').");
                 }
                 if (outcome.Tags.DroppedCandidates > 0)
                 {

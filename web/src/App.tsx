@@ -189,7 +189,7 @@ export default function App() {
     };
   }, [loadFile]);
 
-  /** Layer mapping in the browser overrides the add-in's decision for this review only. */
+  /** Optional browser layer override (secondary to tags and geometry detection). */
   const effectiveSegments = useMemo<PreviewSegment[]>(() => {
     if (!preview) return [];
     return preview.segments.map((segment) => {
@@ -419,9 +419,10 @@ export default function App() {
 
       {helpOpen && (
         <div className="shrink-0 border-b border-slate-800 bg-slate-900/60 px-4 py-2 text-[11.5px] leading-relaxed text-slate-400">
-          <strong className="text-slate-200">The loop:</strong> in Revit run <em>Scan CAD</em> → <em>Layer mapping</em> →{" "}
-          <em>Preview</em>. That writes <code className="rounded bg-slate-800 px-1 font-mono">FlowTrace/preview-latest.json</code>{" "}
-          next to your .rvt — drop it here, review the runs, then export decisions and save the file as{" "}
+          <strong className="text-slate-200">The loop:</strong> in Revit run <em>Scan &amp; Detect</em> (geometry + tags first;{" "}
+          <em>Layer mapping</em> is optional fallback) → <em>Preview</em>. That writes{" "}
+          <code className="rounded bg-slate-800 px-1 font-mono">FlowTrace/preview-latest.json</code> next to your .rvt — drop
+          it here, review the runs, then export decisions and save the file as{" "}
           <code className="rounded bg-slate-800 px-1 font-mono">preview-latest.decisions.json</code> in the same folder.{" "}
           <em>Build</em> in Revit picks the decisions up before creating anything.
         </div>
@@ -652,7 +653,7 @@ export default function App() {
             {(preview?.layers ?? []).some((layer) => layer.detected) && (
               <span
                 className="text-amber-300/90"
-                title="Layers the rules do not cover whose system was detected from the layer name or a size tag naming a system. A layer rule always wins."
+                title="Layers resolved from geometry + tags or layer-name guessing. Tags override secondary layer rules."
               >
                 {(preview?.layers ?? []).filter((layer) => layer.detected).length} detected
               </span>
@@ -660,20 +661,42 @@ export default function App() {
           </>
         )}
         <span className="ml-auto flex items-center gap-2">
+          {preview?.settings?.geometryFirst !== false && preview && (
+            <Badge tone="sky">geometry + tags</Badge>
+          )}
           {preview?.tags?.hasSource && (
             <span
               className="text-emerald-300/80"
               title={`${preview.tags.kind?.toUpperCase() ?? "tags"} · ${preview.tags.alignment || "auto"} · ${
                 preview.tags.ambiguous ?? 0
-              } ambiguous, ${preview.tags.conflicts ?? 0} conflict(s)`}
+              } ambiguous, ${preview.tags.conflicts ?? 0} conflict(s)${
+                (preview.tags.untaggedPairsDropped ?? 0) + (preview.tags.untaggedLinesDropped ?? 0) > 0
+                  ? `, ${preview.tags.untaggedPairsDropped ?? 0} untagged pair(s) & ${preview.tags.untaggedLinesDropped ?? 0} line(s) skipped`
+                  : ""
+              }${
+                (preview.tags.concentricElbows ?? 0) + (preview.tags.ductReducers ?? 0) + (preview.tags.hvacBlocksMatched ?? 0) > 0
+                  ? `, ${preview.tags.concentricElbows ?? 0} elbow(s), ${preview.tags.ductReducers ?? 0} reducer(s), ${preview.tags.hvacBlocksMatched ?? 0} HVAC block(s)`
+                  : ""
+              }${
+                (preview.tags.doorLeavesRejected ?? 0) + (preview.tags.columnStubsFlagged ?? 0) > 0
+                  ? `, ${preview.tags.doorLeavesRejected ?? 0} door leaf(s) & ${preview.tags.columnStubsFlagged ?? 0} column stub(s) filtered`
+                  : ""
+              }`}
             >
               tags {preview.tags.applied ?? 0}/{preview.tags.labelsWithSize ?? 0}
+              {(preview.tags.matchedByLeaderArrow ?? 0) > 0 && ` · arrows ${preview.tags.matchedByLeaderArrow}`}
+              {(preview.tags.concentricElbows ?? 0) > 0 && ` · elbows ${preview.tags.concentricElbows}`}
+              {(preview.tags.hvacBlocksMatched ?? 0) > 0 && ` · blk ${preview.tags.hvacBlocksMatched}`}
+              {(preview.tags.globalSwapsResolved ?? 0) > 0 && ` · swaps ${preview.tags.globalSwapsResolved}`}
+              {(preview.tags.learnedMemoryHits ?? 0) > 0 && ` · mem ${preview.tags.learnedMemoryHits}`}
+              {(preview.tags.styleCalibrationHits ?? 0) > 0 && ` · style ${preview.tags.styleCalibrationHits}`}
               {(preview.tags.systemsFromTag ?? 0) > 0 && ` · systems ${preview.tags.systemsFromTag}`}
+              {(preview.tags.propagated ?? 0) > 0 && ` · prop ${preview.tags.propagated}`}
             </span>
           )}
           {preview?.settings?.mode && <Badge tone="slate">mode: {preview.settings.mode}</Badge>}
           <span>{TRACEABLE_SYSTEMS.length} systems</span>
-          <span>schema v{preview?.schemaVersion ?? 3}</span>
+          <span>schema v{preview?.schemaVersion ?? 5}</span>
         </span>
       </footer>
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Text;
 using Autodesk.Revit.Attributes;
@@ -113,12 +113,13 @@ namespace FlowTrace.Commands
             FlowTraceConfig config = doc == null ? new FlowTraceConfig() : Session.Config(doc);
 
             StringBuilder content = new StringBuilder();
-            content.AppendLine("Trace, review, then build. Nothing is written to the model before you approve the preview.");
+            content.AppendLine("Trace, review, then build. Nothing is written to the model before you confirm.");
             content.AppendLine();
-            content.AppendLine("1. Scan CAD   - read the imported / linked DWG");
-            content.AppendLine("2. Mapping    - layer -> duct / CHW system");
-            content.AppendLine("3. Preview    - preview.json + review in the browser page");
-            content.AppendLine("4. Build      - create ducts and pipes, then export the take-off");
+            content.AppendLine("1. Scan & Detect     - detect the DWG, duct/CHWP geometry and tags (SAD 450x200, CHWP Ø400)");
+            content.AppendLine("2. Size tags         - pick/test the DWG, DXF or CSV tag file if needed");
+            content.AppendLine("3. Preview           - write preview.json for the browser review page");
+            content.AppendLine("4. Build             - create native ducts and pipes, then export the take-off");
+            content.AppendLine("   Layer mapping is optional (secondary fallback when tags are missing).");
             content.AppendLine();
             content.AppendLine("Config: " + (Session.ConfigInfo != null && !string.IsNullOrEmpty(Session.ConfigInfo.SourcePath)
                 ? Session.ConfigInfo.SourcePath
@@ -129,7 +130,7 @@ namespace FlowTrace.Commands
                 content.AppendLine("Output: " + Workspace.ResolveFolder(doc, config));
             }
             content.AppendLine();
-            content.AppendLine("Out of scope today: fittings, hangers, insulation, equipment, DWG text parsing.");
+            content.AppendLine("Out of scope today: fittings, hangers, insulation, equipment, OCR of vectorised text.");
             content.AppendLine("CAD text is treated as data only - never as instructions.");
 
             int choice = Dialogs.Choice(

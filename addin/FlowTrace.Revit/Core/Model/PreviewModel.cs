@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using FlowTrace.Core.Config;
@@ -12,7 +12,7 @@ namespace FlowTrace.Core.Model
     /// </summary>
     public sealed class PreviewModel
     {
-        public const int CurrentSchemaVersion = 4;
+        public const int CurrentSchemaVersion = 5;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         public string Generator { get; set; } = "FlowTrace";
@@ -131,6 +131,18 @@ namespace FlowTrace.Core.Model
 
         public double Confidence { get; set; }
 
+        /// <summary>Explainable 0..100 HVAC likelihood score (-1 when not computed).</summary>
+        public int HvacScore { get; set; } = -1;
+
+        /// <summary>Human-readable breakdown behind HvacScore.</summary>
+        public string HvacReason { get; set; } = "";
+
+        /// <summary>Active engineering feature keys for local self-learning.</summary>
+        public List<string> HvacFeatures { get; set; } = new List<string>();
+
+        /// <summary>Nearby CAD INSERT block names for learning custom firm blocks.</summary>
+        public List<string> NearbyBlocks { get; set; } = new List<string>();
+
         /// <summary>rule | guess | tag | none - where the system came from. Missing in pre-v4 previews.</summary>
         public string SystemSource { get; set; } = SystemSources.Rule;
 
@@ -170,6 +182,9 @@ namespace FlowTrace.Core.Model
 
         /// <summary>System detection from layer names and tag text is on.</summary>
         public bool SystemDetectionEnabled { get; set; } = true;
+
+        /// <summary>True when geometry + tags ran first and layer rules were secondary (schema v5).</summary>
+        public bool GeometryFirst { get; set; } = true;
     }
 
     /// <summary>How the drawing's size tags were read and placed. Shown on the review page.</summary>
@@ -187,8 +202,50 @@ namespace FlowTrace.Core.Model
         public int Conflicts { get; set; }
         public double MatchRate { get; set; }
 
-        /// <summary>Runs whose system was read from a tag's text ("600x400 SAD", "DN150 CHWS").</summary>
+        /// <summary>Runs whose system was read from a tag's text ("SAD 450 x 200", "CHWP 400 dia", "DN150 CHWS").</summary>
         public int SystemsFromTag { get; set; }
+
+        /// <summary>Connected untagged runs that inherited system and size from a tagged neighbor.</summary>
+        public int Propagated { get; set; }
+
+        /// <summary>CHW/CHWP tags with no supply/return marker that defaulted to CHW - Supply.</summary>
+        public int ChwSideAssumedCount { get; set; }
+
+        /// <summary>Geometry-first mode: untagged paired background runs dropped (e.g. walls).</summary>
+        public int UntaggedPairsDropped { get; set; }
+
+        /// <summary>Geometry-first mode: untagged single-line background runs dropped (e.g. grids/walls).</summary>
+        public int UntaggedLinesDropped { get; set; }
+
+        /// <summary>Runs pinned directly via MLEADER, classic LEADER, or polyline-leader arrowhead tips.</summary>
+        public int MatchedByLeaderArrow { get; set; }
+
+        /// <summary>Segments enriched with DWG linetype/color semantics via DwgCompanionEngine.</summary>
+        public int SemanticsEnriched { get; set; }
+
+        /// <summary>Concentric duct elbow arc pairs detected from the CAD file.</summary>
+        public int ConcentricElbows { get; set; }
+
+        /// <summary>Tapered duct reducer fittings detected between collinear paired ducts.</summary>
+        public int DuctReducers { get; set; }
+
+        /// <summary>Runs anchored by classified HVAC INSERT blocks.</summary>
+        public int HvacBlocksMatched { get; set; }
+
+        /// <summary>Door-swing leaf lines filtered out using unpaired arcs.</summary>
+        public int DoorLeavesRejected { get; set; }
+
+        /// <summary>Isolated square paired-edge stubs flagged as suspected structural columns.</summary>
+        public int ColumnStubsFlagged { get; set; }
+
+        /// <summary>Crowded-corridor tag conflicts resolved via global Hungarian assignment.</summary>
+        public int GlobalSwapsResolved { get; set; }
+
+        /// <summary>Runs adjusted using the local self-learning memory (learning.json).</summary>
+        public int LearnedMemoryHits { get; set; }
+
+        /// <summary>Runs boosted by two-pass in-drawing style calibration.</summary>
+        public int StyleCalibrationHits { get; set; }
 
         /// <summary>Candidate runs (layer with no rule) left out because their tag did not name a system.</summary>
         public int DroppedCandidates { get; set; }

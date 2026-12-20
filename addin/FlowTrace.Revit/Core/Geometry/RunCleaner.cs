@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -22,6 +22,11 @@ namespace FlowTrace.Core.Geometry
     public static class RunCleaner
     {
         public static CleanOutcome Clean(IList<RawRun> rawRuns, FlowTraceConfig config)
+        {
+            return Clean(rawRuns, config, false);
+        }
+
+        public static CleanOutcome Clean(IList<RawRun> rawRuns, FlowTraceConfig config, bool geometryFirst)
         {
             CleanOutcome outcome = new CleanOutcome();
             if (rawRuns == null || rawRuns.Count == 0)
@@ -68,10 +73,10 @@ namespace FlowTrace.Core.Geometry
             }
 
             // 3. Merge collinear continuations that share a node (a polyline run becomes one straight run).
-            List<SnappedRun> merged = MergeCollinear(snapped, nodes, config);
+            List<SnappedRun> merged = MergeCollinear(snapped, nodes, config, geometryFirst);
 
             // 4. Deduplicate identical runs (same two nodes, same system).
-            List<SnappedRun> unique = Deduplicate(merged, config, outcome);
+            List<SnappedRun> unique = Deduplicate(merged, config, geometryFirst, outcome);
 
             // 5. Emit segments.
             foreach (SnappedRun snappedRun in unique)
@@ -106,7 +111,7 @@ namespace FlowTrace.Core.Geometry
             return outcome;
         }
 
-        private static List<SnappedRun> MergeCollinear(List<SnappedRun> runs, NodeRegistry nodes, FlowTraceConfig config)
+        private static List<SnappedRun> MergeCollinear(List<SnappedRun> runs, NodeRegistry nodes, FlowTraceConfig config, bool geometryFirst)
         {
             List<SnappedRun> result = new List<SnappedRun>();
             if (runs.Count == 0)
@@ -135,7 +140,7 @@ namespace FlowTrace.Core.Geometry
                 int forwardCount = 0;
                 while (forwardCount < 200)
                 {
-                    int next = FindContinuation(head, head.NodeB, runs, consumed, byNode, config);
+                    int next = FindContinuation(head, head.NodeB, runs, consumed, byNode, config, geometryFirst);
                     if (next < 0)
                     {
                         break;
@@ -148,7 +153,7 @@ namespace FlowTrace.Core.Geometry
                 int backwardCount = 0;
                 while (backwardCount < 200)
                 {
-                    int next = FindContinuation(head, head.NodeA, runs, consumed, byNode, config);
+                    int next = FindContinuation(head, head.NodeA, runs, consumed, byNode, config, geometryFirst);
                     if (next < 0)
                     {
                         break;
@@ -180,7 +185,8 @@ namespace FlowTrace.Core.Geometry
             List<SnappedRun> runs,
             bool[] consumed,
             Dictionary<int, List<int>> byNode,
-            FlowTraceConfig config)
+            FlowTraceConfig config,
+            bool geometryFirst)
         {
             List<int> candidates;
             if (!byNode.TryGetValue(node, out candidates))
@@ -201,7 +207,19 @@ namespace FlowTrace.Core.Geometry
                 {
                     continue;
                 }
-                if (!string.Equals(other.Run.Layer, head.Run.Layer, StringComparison.OrdinalIgnoreCase))
+                if (geometryFirst)
+                {
+                    if (!string.Equals(other.Run.Origin ?? "", head.Run.Origin ?? "", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    bool isPaired = string.Equals(head.Run.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase);
+                    if (!isPaired && !string.Equals(other.Run.Layer, head.Run.Layer, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+                else if (!string.Equals(other.Run.Layer, head.Run.Layer, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -261,6 +279,7 @@ namespace FlowTrace.Core.Geometry
             RawRun merged = CopyForMerge(head.Run);
             merged.B = farEnd;
             merged.Confidence = Math.Min(head.Run.Confidence, next.Run.Confidence);
+            MergeSourceEdges(merged, next.Run);
             foreach (string flag in next.Run.Flags)
             {
                 merged.AddFlag(flag);
@@ -276,12 +295,26 @@ namespace FlowTrace.Core.Geometry
             RawRun merged = CopyForMerge(head.Run);
             merged.A = farEnd;
             merged.Confidence = Math.Min(head.Run.Confidence, next.Run.Confidence);
+            MergeSourceEdges(merged, next.Run);
             foreach (string flag in next.Run.Flags)
             {
                 merged.AddFlag(flag);
             }
             ReconcileSystemFlags(merged);
             return new SnappedRun { Run = merged, NodeA = next.NodeB == head.NodeA ? next.NodeA : next.NodeB, NodeB = head.NodeB };
+        }
+
+        private static void MergeSourceEdges(RawRun target, RawRun other)
+        {
+            if (other == null || other.SourceEdges == null || other.SourceEdges.Count == 0)
+            {
+                return;
+            }
+            if (target.SourceEdges == null)
+            {
+                target.SourceEdges = new List<RawEdgePair>();
+            }
+            target.SourceEdges.AddRange(other.SourceEdges);
         }
 
         /// <summary>Remove the weaker provenance flag when a merged run carries both.</summary>
@@ -327,11 +360,12 @@ namespace FlowTrace.Core.Geometry
                 SizeSource = run.SizeSource,
                 Confidence = run.Confidence,
                 Flags = new List<string>(run.Flags),
-                Origin = run.Origin
+                Origin = run.Origin,
+                SourceEdges = run.SourceEdges == null ? null : new List<RawEdgePair>(run.SourceEdges)
             };
         }
 
-        private static List<SnappedRun> Deduplicate(List<SnappedRun> runs, FlowTraceConfig config, CleanOutcome outcome)
+        private static List<SnappedRun> Deduplicate(List<SnappedRun> runs, FlowTraceConfig config, bool geometryFirst, CleanOutcome outcome)
         {
             Dictionary<string, SnappedRun> unique = new Dictionary<string, SnappedRun>(StringComparer.Ordinal);
             List<SnappedRun> result = new List<SnappedRun>();
@@ -339,7 +373,8 @@ namespace FlowTrace.Core.Geometry
             {
                 int lo = Math.Min(run.NodeA, run.NodeB);
                 int hi = Math.Max(run.NodeA, run.NodeB);
-                string key = lo.ToString(CultureInfo.InvariantCulture) + "-" + hi.ToString(CultureInfo.InvariantCulture) + "-" + run.Run.System;
+                string key = lo.ToString(CultureInfo.InvariantCulture) + "-" + hi.ToString(CultureInfo.InvariantCulture) + "-" + run.Run.System
+                    + (geometryFirst ? "-" + (run.Run.Origin ?? "") : "");
 
                 SnappedRun existing;
                 if (unique.TryGetValue(key, out existing))
@@ -378,6 +413,8 @@ namespace FlowTrace.Core.Geometry
                 SizeText = run.SizeText,
                 SizeSource = run.SizeSource,
                 Confidence = run.Confidence,
+                Origin = run.Origin ?? "",
+                SourceEdges = run.SourceEdges == null ? null : new List<RawEdgePair>(run.SourceEdges),
                 Flags = new List<string>(run.Flags),
                 ZMm = (run.A.ZMm + run.B.ZMm) / 2.0,
                 State = SegmentStates.Pending

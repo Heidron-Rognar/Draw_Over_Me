@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -117,7 +117,9 @@ namespace FlowTrace.Core.Tags
             }
 
             List<LabelItem> labels = new List<LabelItem>();
-            Collect(entities, Xf2.Identity, blocks, labels, set.Warnings, 0, false);
+            List<CadLeaderPath> leaderPaths = new List<CadLeaderPath>();
+            List<CadBlockRef> blockRefs = new List<CadBlockRef>();
+            Collect(entities, Xf2.Identity, blocks, labels, leaderPaths, blockRefs, set.Warnings, 0, false);
 
             string units = LabelUnits.Normalize(unitsOverride);
             if (units == LabelUnits.Auto)
@@ -138,10 +140,26 @@ namespace FlowTrace.Core.Tags
                 label.YMm *= factor;
                 label.HeightMm *= factor;
             }
+            foreach (CadLeaderPath path in leaderPaths)
+            {
+                foreach (LabelPoint vertex in path.Vertices)
+                {
+                    vertex.XMm *= factor;
+                    vertex.YMm *= factor;
+                }
+            }
+            foreach (CadBlockRef blockRef in blockRefs)
+            {
+                blockRef.XMm *= factor;
+                blockRef.YMm *= factor;
+            }
 
             set.Units = units;
             set.UnitToMmFactor = factor;
             set.Items = labels;
+            set.LeaderPaths = leaderPaths;
+            set.BlockRefs = blockRefs;
+            DwgCompanionEngine.ResolveClassicLeaders(set);
             if (labels.Count == 0)
             {
                 set.Warnings.Add("No text found in the DXF (TEXT, MTEXT or block attributes).");
@@ -156,6 +174,8 @@ namespace FlowTrace.Core.Tags
             Xf2 transform,
             Dictionary<string, BlockDef> blocks,
             List<LabelItem> output,
+            List<CadLeaderPath> leaderPaths,
+            List<CadBlockRef> blockRefs,
             List<string> warnings,
             int depth,
             bool suppressAttDefs)
@@ -204,9 +224,63 @@ namespace FlowTrace.Core.Tags
                     continue;
                 }
 
+                if (entity.Type == "LEADER")
+                {
+                    List<string> xs = entity.All(10);
+                    List<string> ys = entity.All(20);
+                    int count = Math.Min(xs.Count, ys.Count);
+                    if (count >= 2 && leaderPaths.Count < 50000)
+                    {
+                        List<LabelPoint> vertices = new List<LabelPoint>(count);
+                        for (int k = 0; k < count; k++)
+                        {
+                            double vx;
+                            double vy;
+                            double tx;
+                            double ty;
+                            if (!double.TryParse(xs[k], NumberStyles.Float, CultureInfo.InvariantCulture, out vx))
+                            {
+                                continue;
+                            }
+                            if (!double.TryParse(ys[k], NumberStyles.Float, CultureInfo.InvariantCulture, out vy))
+                            {
+                                continue;
+                            }
+                            transform.Apply(vx, vy, out tx, out ty);
+                            vertices.Add(new LabelPoint { XMm = tx, YMm = ty, Source = DwgCompanionEngine.AnchorLeader });
+                        }
+                        if (vertices.Count >= 2)
+                        {
+                            leaderPaths.Add(new CadLeaderPath
+                            {
+                                Kind = "LEADER",
+                                Layer = (entity.First(8) ?? "").Trim(),
+                                Vertices = vertices
+                            });
+                        }
+                    }
+                    continue;
+                }
+
                 if (entity.Type == "INSERT")
                 {
                     string blockName = (entity.First(2) ?? "").Trim();
+                    string blockKind = MepTopologyEngine.ClassifyBlockName(blockName);
+                    bool captureCustom = !string.IsNullOrWhiteSpace(blockName)
+                        && !blockName.StartsWith("*", StringComparison.Ordinal);
+                    if ((!string.IsNullOrEmpty(blockKind) || captureCustom) && blockRefs.Count < 50000)
+                    {
+                        double bx, by;
+                        transform.Apply(entity.Number(10, 0), entity.Number(20, 0), out bx, out by);
+                        blockRefs.Add(new CadBlockRef
+                        {
+                            Name = blockName,
+                            XMm = bx,
+                            YMm = by,
+                            Layer = (entity.First(8) ?? "").Trim(),
+                            Kind = string.IsNullOrEmpty(blockKind) ? "unknown" : blockKind
+                        });
+                    }
                     BlockDef block;
                     if (!blocks.TryGetValue(blockName, out block))
                     {
@@ -229,13 +303,13 @@ namespace FlowTrace.Core.Tags
 
                     bool hasAttributes = entity.Children.Count > 0;
                     int before = output.Count;
-                    Collect(block.Entities, inner, blocks, output, warnings, depth + 1, hasAttributes);
+                    Collect(block.Entities, inner, blocks, output, leaderPaths, blockRefs, warnings, depth + 1, hasAttributes);
                     if (hasAttributes)
                     {
                         // ATTRIB children store their own insertion point (group 10/20) at the level that
                         // owns the INSERT: WCS for a model-space insert, block-local for a nested one.
                         // Applying the insert transform again would move the tag twice.
-                        Collect(entity.Children, transform, blocks, output, warnings, depth + 1, false);
+                        Collect(entity.Children, transform, blocks, output, leaderPaths, blockRefs, warnings, depth + 1, false);
                     }
                     for (int i = before; i < output.Count; i++)
                     {
@@ -361,6 +435,19 @@ namespace FlowTrace.Core.Tags
                         i += 2;
                         continue;
                     }
+                    // AutoCAD Unicode escape such as \U+00D8 (Ø), \U+2205 (∅), \U+2300 (⌀).
+                    // Must be decoded before the generic format-code skip so "\U+00D8400" is not dropped.
+                    if ((next == 'U' || next == 'u') && i + 6 < raw.Length && raw[i + 2] == '+')
+                    {
+                        string hex = raw.Substring(i + 3, 4);
+                        int code;
+                        if (int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code))
+                        {
+                            builder.Append((char)code);
+                            i += 7;
+                            continue;
+                        }
+                    }
                     // \fArial|b0;  \H2.5x;  \A1;  \C3;  \S1^2;  \pxi-3,l3;
                     i += 2;
                     while (i < raw.Length && raw[i] != ';' && raw[i] != '\\')
@@ -384,14 +471,37 @@ namespace FlowTrace.Core.Tags
             return CleanPlainText(builder.ToString()).Trim();
         }
 
-        /// <summary>AutoCAD control codes (%%d degree, %%c diameter, %%p plus/minus).</summary>
+        /// <summary>AutoCAD control codes (%%d degree, %%c diameter, %%p plus/minus) and \U+XXXX escapes.</summary>
         public static string CleanPlainText(string raw)
         {
             if (string.IsNullOrEmpty(raw))
             {
                 return "";
             }
-            string text = raw.Replace("%%d", "°").Replace("%%D", "°")
+            string decoded = raw;
+            if (decoded.IndexOf("\\U+", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                StringBuilder buffer = new StringBuilder(decoded.Length);
+                int i = 0;
+                while (i < decoded.Length)
+                {
+                    if (decoded[i] == '\\' && i + 6 < decoded.Length
+                        && (decoded[i + 1] == 'U' || decoded[i + 1] == 'u') && decoded[i + 2] == '+')
+                    {
+                        int code;
+                        if (int.TryParse(decoded.Substring(i + 3, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code))
+                        {
+                            buffer.Append((char)code);
+                            i += 7;
+                            continue;
+                        }
+                    }
+                    buffer.Append(decoded[i]);
+                    i++;
+                }
+                decoded = buffer.ToString();
+            }
+            string text = decoded.Replace("%%d", "°").Replace("%%D", "°")
                 .Replace("%%c", "Ø").Replace("%%C", "Ø")
                 .Replace("%%p", "±").Replace("%%P", "±")
                 .Replace("%%%", "%")

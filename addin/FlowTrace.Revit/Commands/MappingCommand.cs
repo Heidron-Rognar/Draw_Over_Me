@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -126,11 +126,14 @@ namespace FlowTrace.Commands
 
             StringBuilder content = new StringBuilder();
             content.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "{0} run(s) traced, {1:0.0} m total, {2:0.0} m2 duct area.",
-                preview.Counts.Segments, preview.Counts.TotalLengthM, preview.Counts.DuctSurfaceAreaM2));
+                "{0} run(s) traced ({1}), {2:0.0} m total, {3:0.0} m2 duct area.",
+                preview.Counts.Segments,
+                preview.Settings != null && preview.Settings.GeometryFirst ? "geometry + tags first" : "layer rules first",
+                preview.Counts.TotalLengthM,
+                preview.Counts.DuctSurfaceAreaM2));
             content.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "{0} flagged for review, {1} excluded, {2} unmapped layer(s).",
-                preview.Counts.Flagged, preview.Counts.Excluded, preview.Counts.UnmappedLayers));
+                "{0} flagged for review, {1} excluded.",
+                preview.Counts.Flagged, preview.Counts.Excluded));
 
             List<string> lines = new List<string>();
             foreach (PreviewSystemSummary system in preview.Systems)

@@ -58,7 +58,7 @@ export function LayerPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-800 bg-slate-900/95 px-3 py-1.5 backdrop-blur">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">CAD layers</span>
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">CAD layers (optional)</span>
           <span className="text-[10px] text-slate-500">{layers.length}</span>
         </div>
         <ul className="divide-y divide-slate-800/70">

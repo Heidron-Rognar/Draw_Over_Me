@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Autodesk.Revit.DB;
@@ -153,19 +153,10 @@ namespace FlowTrace.Core
                 throw new InvalidOperationException("Nothing to trace: " + string.Join(" ", scan.Warnings));
             }
 
-            // Layers the rules do not cover that a size tag naming a system sits on are traced as
-            // candidates, so the tag pass can settle each run's system (see SystemDetector).
-            Dictionary<string, LayerHint> hints = TagPipeline.HintLayers(config, scan);
-            TraceOutcome trace = TraceEngine.Run(doc, scan, config, hints);
-
-            // Sizes come from the drawing's tags; Revit cannot hand us that text, so the tag file is
-            // read separately and joined by position before the preview is built.
-            TagMatchSummary tags = TagPipeline.Apply(config, scan, trace);
-            if (tags == null)
-            {
-                // Tags switched off: make sure no candidate layer left behind a run.
-                SystemDetector.FinalizeAfterTags(trace, config);
-            }
+            // Geometry + tags first by default (layers secondary); falls back to layer-first when
+            // Detection.GeometryFirst is turned off in config / Mapping window.
+            TagMatchSummary tags;
+            TraceOutcome trace = TraceEngine.RunWithTags(doc, scan, config, out tags);
             PreviewModel preview = PreviewBuilder.Build(doc, scan, trace, config, Session.ConfigInfo == null ? null : Session.ConfigInfo.SourcePath);
             Session.Trace = trace;
             Session.Preview = preview;
@@ -177,6 +168,11 @@ namespace FlowTrace.Core
                 int applied = DecisionsApplier.Apply(preview, decisions, warnings);
                 DecisionsApplier.ApplyToSegments(trace.Segments, decisions, warnings);
                 preview.Notes.Add("Applied " + applied + " review decision(s) from " + Workspace.DecisionsPath(Workspace.ResolveFolder(doc, config)));
+                int learned = FlowTrace.Core.Tags.LearningStore.RecordAndSave(preview, decisions);
+                if (learned > 0)
+                {
+                    preview.Notes.Add("Saved " + learned + " new decision(s) to local learning memory (" + FlowTrace.Core.Tags.LearningStore.DefaultPath + ").");
+                }
                 preview.Notes.AddRange(warnings);
             }
 

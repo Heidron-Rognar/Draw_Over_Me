@@ -49,29 +49,46 @@ namespace FlowTrace.Core.Cad
             @"\d{2,4}\s*[wW]?\s*[xX×*]\s*\d{2,4}",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+        private static readonly Regex PipeSizeCuePattern = new Regex(
+            @"(?:Ø|⌀|ø|∅|Φ|φ|ϕ)\s*\d{2,4}|\b(?:DN|DIA\.?|NB)\s*\d{2,4}|\d{2,4}\s*(?:mm)?\s*(?:Ø|⌀|ø|∅|Φ|φ|ϕ|dia\.?|diameter)|(?:CHWP[SR]?|CHW[SR]P|CHW-?P|CHW-?[SR]|CHWS|CHWR|CHW)\s*[-:.]?\s*\(?\s*\d{2,4}\b",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        private static readonly Regex GluedDuctTokenPattern = new Regex(
+            @"^(?<abbr>SAD|RAD|EAD|SA|RA|EA)\d",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
         /// <summary>Name-only heuristic. True only when the name clearly says one system.</summary>
         public static bool TryFromLayerName(string layer, out TraceSystem system)
         {
-            return TryDetect(layer, out system);
+            bool sideAssumed;
+            return TryDetect(layer, false, false, out system, out sideAssumed);
         }
 
-        /// <summary>Reads a system out of a size tag's text ("600x400 SAD", "DN150 CHWS").</summary>
+        /// <summary>Reads a system out of a size tag's text ("SAD 450 x 200", "CHWP 400 dia", "DN150 CHWS").</summary>
         public static bool TryFromTagText(string text, out TraceSystem system)
+        {
+            bool sideAssumed;
+            return TryFromTagText(text, out system, out sideAssumed);
+        }
+
+        /// <summary>
+        /// Reads a system out of a size tag's text. Sets <paramref name="sideAssumed"/> true when a
+        /// CHW/CHWP pipe tag had a size but no supply/return marker (defaults to ChwSupply so the
+        /// pipe can still be drawn and flagged honestly).
+        /// </summary>
+        public static bool TryFromTagText(string text, out TraceSystem system, out bool sideAssumed)
         {
             // A tag that carries a rectangular size is a duct tag, so "SUPPLY" / "EXHAUST" on it
             // (without the word "duct") is a duct side. A layer name gets no such benefit.
             bool ductTag = !string.IsNullOrWhiteSpace(text) && RectSizePattern.IsMatch(text);
-            return TryDetect(text, ductTag, out system);
+            bool pipeSize = !string.IsNullOrWhiteSpace(text) && PipeSizeCuePattern.IsMatch(text);
+            return TryDetect(text, ductTag, pipeSize, out system, out sideAssumed);
         }
 
-        private static bool TryDetect(string text, out TraceSystem system)
-        {
-            return TryDetect(text, false, out system);
-        }
-
-        private static bool TryDetect(string text, bool ductTag, out TraceSystem system)
+        private static bool TryDetect(string text, bool ductTag, bool allowChwDefault, out TraceSystem system, out bool sideAssumed)
         {
             system = TraceSystem.Unknown;
+            sideAssumed = false;
             if (string.IsNullOrWhiteSpace(text))
             {
                 return false;
@@ -79,7 +96,7 @@ namespace FlowTrace.Core.Cad
 
             // Names and tags are read as upper-case tokens. A token only says something about the
             // system when it is unambiguous on its own:
-            //   water     CHW / CHWS / CHWR / CHILLED / HYDRONIC / CWS / CWR
+            //   water     CHW / CHWP / CHWS / CHWR / CHILLED / HYDRONIC / CWS / CWR
             //   duct      SAD / RAD / EAD / SA / RA / EA / S/A / R/A / E/A
             //   context   HVAC / DUCT / MECH / AIR / H-V      (says "duct", not which side)
             //   side      SUPPLY / RETURN / EXHAUST / SUP / RET / EXH / S / R
@@ -104,17 +121,23 @@ namespace FlowTrace.Core.Cad
                 switch (token)
                 {
                     case "CHWS":
+                    case "CHWPS":
+                    case "CHWSP":
                     case "CWS":
                     case "CHS":
                         water = true;
                         supply = true;
                         break;
                     case "CHWR":
+                    case "CHWPR":
+                    case "CHWRP":
                     case "CWR":
                     case "CHR":
                         water = true;
                         ret = true;
                         break;
+                    case "CHWP":
+                    case "CHWPIPE":
                     case "CHW":
                     case "CHILLED":
                     case "CHILLER":
@@ -166,12 +189,22 @@ namespace FlowTrace.Core.Cad
                         singleR = true;
                         break;
                     default:
-                        // Glued forms: "CHWSUP", "CHWRET", "DUCTSUP", "HVACSUP".
+                        // Glued forms: "CHWSUP", "CHWRET", "CHWP400", "CHWS150", "SAD450X200", "DUCTSUP".
                         if (token.StartsWith("CHW", StringComparison.Ordinal))
                         {
                             water = true;
-                            if (token.Contains("SUP")) { supply = true; }
-                            else if (token.Contains("RET")) { ret = true; }
+                            if (token.Contains("SUP") || token.StartsWith("CHWPS", StringComparison.Ordinal)
+                                || token.StartsWith("CHWSP", StringComparison.Ordinal)
+                                || token.StartsWith("CHWS", StringComparison.Ordinal))
+                            {
+                                supply = true;
+                            }
+                            else if (token.Contains("RET") || token.StartsWith("CHWPR", StringComparison.Ordinal)
+                                || token.StartsWith("CHWRP", StringComparison.Ordinal)
+                                || token.StartsWith("CHWR", StringComparison.Ordinal))
+                            {
+                                ret = true;
+                            }
                         }
                         else if (token.StartsWith("HVAC", StringComparison.Ordinal) || token.StartsWith("DUCT", StringComparison.Ordinal))
                         {
@@ -180,11 +213,28 @@ namespace FlowTrace.Core.Cad
                             else if (token.Contains("RET")) { ret = true; }
                             else if (token.Contains("SUP")) { supply = true; }
                         }
+                        else
+                        {
+                            Match glued = GluedDuctTokenPattern.Match(token);
+                            if (glued.Success)
+                            {
+                                string abbr = glued.Groups["abbr"].Value;
+                                // SAD450X200 / RAD600X300 / EAD300X200 always count; short SA/RA/EA
+                                // only count when the tag also carries a duct/pipe size cue so SA1 stays ignored.
+                                if (abbr.Length == 3 || ductTag || allowChwDefault)
+                                {
+                                    ductAbbr = true;
+                                    if (abbr == "SAD" || abbr == "SA") supply = true;
+                                    else if (abbr == "RAD" || abbr == "RA") ret = true;
+                                    else if (abbr == "EAD" || abbr == "EA") exhaust = true;
+                                }
+                            }
+                        }
                         break;
                 }
             }
 
-            // "CHW-S" / "CHW-R": a lone S or R only counts next to a water token ("H-P-CHW-R").
+            // "CHW-S" / "CHW-R" / "CHWP(S)" / "CHWP(R)": a lone S or R only counts next to a water token.
             if (water)
             {
                 if (singleS && !singleR) { supply = true; }
@@ -205,6 +255,14 @@ namespace FlowTrace.Core.Cad
                 }
                 if (ret) { system = TraceSystem.ChwReturn; return true; }
                 if (supply) { system = TraceSystem.ChwSupply; return true; }
+                if (allowChwDefault)
+                {
+                    // "CHWP 400 dia" / "CHWP Ø400" names a chilled-water pipe and its size without
+                    // saying supply or return: default to ChwSupply and flag it clearly.
+                    system = TraceSystem.ChwSupply;
+                    sideAssumed = true;
+                    return true;
+                }
                 return false;
             }
 
@@ -444,6 +502,490 @@ namespace FlowTrace.Core.Cad
             return hints;
         }
 
+        // ------------------------------------------------------------------ geometry-first propagation & fallback
+
+        /// <summary>
+        /// Propagates tag-resolved system and size along connected untagged continuations of the
+        /// same geometry kind (paired edges of matching width, or collinear / unbranched single lines).
+        /// Crossings are never joined, directly tagged runs are never overwritten, and conflicting
+        /// incoming propagations are refused. Every propagated run carries 'propagated from tagged run'.
+        /// </summary>
+        public static int PropagateTagsAlongRuns(IList<CadSegment> segments, FlowTraceConfig config, TagMatchSummary summary)
+        {
+            if (segments == null || segments.Count == 0 || config == null || config.Detection == null
+                || !config.Detection.Enabled || !config.Detection.PropagateTagsAlongRuns)
+            {
+                return 0;
+            }
+
+            int maxHops = config.Detection.MaxPropagationHops;
+            if (maxHops <= 0)
+            {
+                return 0;
+            }
+
+            double snapMm = Math.Max(25.0, config.Tolerances == null ? 25.0 : config.Tolerances.SnapToleranceMm);
+            double cellSizeFeet = TracePoint.MmToFeet(Math.Max(snapMm * 2.0, 10.0));
+            double snapFeet = TracePoint.MmToFeet(snapMm);
+            double collinearDeg = Math.Max(5.0, config.Tolerances == null ? 1.5 : config.Tolerances.CollinearAngleDeg);
+
+            // Map every segment endpoint to a shared node id so touching runs share a node.
+            List<TracePoint> nodePoints = new List<TracePoint>();
+            Dictionary<long, List<int>> cells = new Dictionary<long, List<int>>();
+            List<List<int>> nodeSegments = new List<List<int>>();
+            int[] startNode = new int[segments.Count];
+            int[] endNode = new int[segments.Count];
+
+            for (int i = 0; i < segments.Count; i++)
+            {
+                CadSegment seg = segments[i];
+                if (seg == null)
+                {
+                    startNode[i] = -1;
+                    endNode[i] = -1;
+                    continue;
+                }
+                int a = GetOrAddNode(seg.Start, nodePoints, cells, nodeSegments, cellSizeFeet, snapFeet);
+                int b = GetOrAddNode(seg.End, nodePoints, cells, nodeSegments, cellSizeFeet, snapFeet);
+                startNode[i] = a;
+                endNode[i] = b;
+                nodeSegments[a].Add(i);
+                if (b != a)
+                {
+                    nodeSegments[b].Add(i);
+                }
+            }
+
+            // Initial frontier: runs directly tagged with both system and size.
+            List<int> frontier = new List<int>();
+            bool[] locked = new bool[segments.Count];
+            for (int i = 0; i < segments.Count; i++)
+            {
+                CadSegment seg = segments[i];
+                if (seg == null)
+                {
+                    locked[i] = true;
+                    continue;
+                }
+                bool tagged = (seg.HasFlag(SegmentFlags.SystemFromTag) || seg.SizeSource == SizeSources.Tag)
+                    && TraceSystems.IsTraceable(seg.System) && seg.HasSize;
+                if (tagged)
+                {
+                    locked[i] = true;
+                    frontier.Add(i);
+                }
+            }
+
+            int propagated = 0;
+            for (int hop = 0; hop < maxHops && frontier.Count > 0; hop++)
+            {
+                Dictionary<int, CadSegment> proposal = new Dictionary<int, CadSegment>();
+                HashSet<int> contested = new HashSet<int>();
+
+                foreach (int srcIndex in frontier)
+                {
+                    CadSegment src = segments[srcIndex];
+                    if (src == null)
+                    {
+                        continue;
+                    }
+                    int[] endpoints = startNode[srcIndex] == endNode[srcIndex]
+                        ? new[] { startNode[srcIndex] }
+                        : new[] { startNode[srcIndex], endNode[srcIndex] };
+
+                    foreach (int node in endpoints)
+                    {
+                        if (node < 0)
+                        {
+                            continue;
+                        }
+                        List<int> neighbors = nodeSegments[node];
+                        int degree = neighbors.Count;
+                        if (degree < 2)
+                        {
+                            continue;
+                        }
+
+                        TracePoint srcAway = node == startNode[srcIndex]
+                            ? GeometryMath.Direction(src.Start, src.End)
+                            : GeometryMath.Direction(src.End, src.Start);
+
+                        foreach (int nbIndex in neighbors)
+                        {
+                            if (nbIndex == srcIndex || locked[nbIndex] || contested.Contains(nbIndex))
+                            {
+                                continue;
+                            }
+                            CadSegment nb = segments[nbIndex];
+                            if (nb == null || TraceSystems.IsTraceable(nb.System))
+                            {
+                                continue;
+                            }
+                            if (!string.Equals(nb.Origin ?? "", src.Origin ?? "", StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+
+                            if (!CanPropagate(src, nb, srcAway, node == startNode[nbIndex], degree, collinearDeg))
+                            {
+                                continue;
+                            }
+
+                            CadSegment existing;
+                            if (proposal.TryGetValue(nbIndex, out existing))
+                            {
+                                if (existing.System != src.System || !SameNominalSize(existing, src))
+                                {
+                                    contested.Add(nbIndex);
+                                    proposal.Remove(nbIndex);
+                                }
+                            }
+                            else
+                            {
+                                proposal[nbIndex] = src;
+                            }
+                        }
+                    }
+                }
+
+                List<int> nextFrontier = new List<int>();
+                foreach (KeyValuePair<int, CadSegment> pair in proposal)
+                {
+                    int targetIndex = pair.Key;
+                    CadSegment src = pair.Value;
+                    CadSegment target = segments[targetIndex];
+                    target.System = src.System;
+                    target.Shape = src.Shape;
+                    target.WidthMm = src.WidthMm;
+                    target.HeightMm = src.HeightMm;
+                    target.DiameterMm = src.DiameterMm;
+                    target.SizeText = src.SizeText;
+                    target.SizeSource = SizeSources.Tag;
+                    target.Confidence = Math.Min(src.Confidence > 0 ? src.Confidence : 0.85, 0.72);
+                    RemoveFlag(target, SegmentFlags.SizeUnknown);
+                    RemoveFlag(target, SegmentFlags.LayerUnmapped);
+                    RemoveFlag(target, SegmentFlags.SystemGuessed);
+                    RemoveFlag(target, SegmentFlags.SystemHinted);
+                    target.AddFlag(SegmentFlags.TagPropagated);
+                    if (src.HasFlag(SegmentFlags.ChwSideAssumed))
+                    {
+                        target.AddFlag(SegmentFlags.ChwSideAssumed);
+                    }
+                    if (target.State == SegmentStates.Excluded)
+                    {
+                        target.State = SegmentStates.Pending;
+                    }
+                    locked[targetIndex] = true;
+                    nextFrontier.Add(targetIndex);
+                    propagated++;
+                }
+
+                frontier = nextFrontier;
+            }
+
+            if (summary != null)
+            {
+                summary.Propagated += propagated;
+                if (propagated > 0)
+                {
+                    summary.Notes.Add(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Propagated system and size from tagged runs onto {0} connected run(s) (flagged 'propagated from tagged run').",
+                        propagated));
+                }
+            }
+            return propagated;
+        }
+
+        private static bool CanPropagate(
+            CadSegment src,
+            CadSegment nb,
+            TracePoint srcAway,
+            bool nbStartsAtNode,
+            int degree,
+            double collinearDeg)
+        {
+            if (nb.IsArchBackground)
+            {
+                // Never propagate a duct/CHW tag into a hatched wall, column, or halftone background run.
+                return false;
+            }
+            if (DwgCompanionEngine.AreSemanticsConflicting(src, nb))
+            {
+                // Distinct DWG linetype (CONTINUOUS vs DASHED/HIDDEN) or active ACI color: do not
+                // bleed a tag across parallel or touching supply/return runs.
+                return false;
+            }
+
+            TracePoint nbAway = nbStartsAtNode
+                ? GeometryMath.Direction(nb.Start, nb.End)
+                : GeometryMath.Direction(nb.End, nb.Start);
+            double angle = GeometryMath.AngleDeg(srcAway, nbAway);
+            bool collinear = Math.Abs(180.0 - angle) <= collinearDeg;
+
+            if (string.Equals(src.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase))
+            {
+                // Paired-edge duct/pipe: require the neighbor's measured width to match the tagged
+                // run so propagation never jumps onto a wall or a totally different duct branch.
+                if (!nb.WidthMm.HasValue || nb.WidthMm.Value <= 0)
+                {
+                    return false;
+                }
+                double nw = nb.WidthMm.Value;
+                bool match = false;
+                if (src.WidthMm.HasValue && Math.Abs(nw - src.WidthMm.Value) <= Math.Max(45.0, src.WidthMm.Value * 0.20))
+                {
+                    match = true;
+                }
+                // Match HeightMm ONLY when collinear (e.g. a duct rolling into side-view elevation),
+                // never on a perpendicular crossing where a 200 mm wall meets a 450 x 200 duct!
+                if (!match && collinear && src.HeightMm.HasValue && Math.Abs(nw - src.HeightMm.Value) <= Math.Max(30.0, src.HeightMm.Value * 0.12))
+                {
+                    match = true;
+                }
+                if (!match && src.DiameterMm.HasValue && Math.Abs(nw - src.DiameterMm.Value) <= Math.Max(45.0, src.DiameterMm.Value * 0.20))
+                {
+                    match = true;
+                }
+                if (!match)
+                {
+                    return false;
+                }
+                return degree <= 4;
+            }
+
+            // Single-line run (pipe or schematic duct): be strict so we never bleed into walls/grids
+            // that merely touch a pipe endpoint on layer 0.
+            if (collinear)
+            {
+                return true;
+            }
+            if (degree == 2)
+            {
+                return true;
+            }
+            bool sameNonZeroLayer = !string.IsNullOrWhiteSpace(src.Layer)
+                && !string.Equals(src.Layer, "0", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(src.Layer, nb.Layer, StringComparison.OrdinalIgnoreCase);
+            return sameNonZeroLayer && degree <= 3;
+        }
+
+        private static bool SameNominalSize(CadSegment a, CadSegment b)
+        {
+            if (a.DiameterMm.HasValue && b.DiameterMm.HasValue)
+            {
+                return Math.Abs(a.DiameterMm.Value - b.DiameterMm.Value) <= 10.0;
+            }
+            if (a.WidthMm.HasValue && b.WidthMm.HasValue && a.HeightMm.HasValue && b.HeightMm.HasValue)
+            {
+                return Math.Abs(a.WidthMm.Value - b.WidthMm.Value) <= 10.0
+                    && Math.Abs(a.HeightMm.Value - b.HeightMm.Value) <= 10.0;
+            }
+            return a.HasSize == b.HasSize;
+        }
+
+        private static int GetOrAddNode(
+            TracePoint point,
+            List<TracePoint> points,
+            Dictionary<long, List<int>> cells,
+            List<List<int>> nodeSegments,
+            double cellSizeFeet,
+            double snapFeet)
+        {
+            long cx = (long)Math.Floor(point.X / cellSizeFeet);
+            long cy = (long)Math.Floor(point.Y / cellSizeFeet);
+            double snapMm = snapFeet * TracePoint.MmPerFoot;
+            for (long dx = -1; dx <= 1; dx++)
+            {
+                for (long dy = -1; dy <= 1; dy++)
+                {
+                    List<int> bucket;
+                    if (!cells.TryGetValue(NodeCellKey(cx + dx, cy + dy), out bucket))
+                    {
+                        continue;
+                    }
+                    foreach (int idx in bucket)
+                    {
+                        if (points[idx].DistanceMm2D(point) <= snapMm)
+                        {
+                            return idx;
+                        }
+                    }
+                }
+            }
+            int id = points.Count;
+            points.Add(point);
+            nodeSegments.Add(new List<int>());
+            long key = NodeCellKey(cx, cy);
+            List<int> list;
+            if (!cells.TryGetValue(key, out list))
+            {
+                list = new List<int>();
+                cells.Add(key, list);
+            }
+            list.Add(id);
+            return id;
+        }
+
+        private static long NodeCellKey(long cx, long cy)
+        {
+            return (cx * 73856093L) ^ (cy * 19349663L);
+        }
+
+        /// <summary>
+        /// Secondary layer fallback for geometry-first tracing: any run NOT resolved by a drawing
+        /// tag or propagation checks the layer rules, then unambiguous layer names. Remaining
+        /// untagged background geometry (walls, grids, etc.) is dropped when RequireTagOrRule is on.
+        /// </summary>
+        public static void ApplySecondaryLayerRules(
+            TraceOutcome outcome,
+            LayerMatcher matcher,
+            FlowTraceConfig config,
+            TagMatchSummary summary)
+        {
+            if (outcome == null || outcome.Segments == null)
+            {
+                return;
+            }
+            if (matcher == null)
+            {
+                matcher = new LayerMatcher(config);
+            }
+
+            bool guessNames = config != null && config.Detection != null
+                && config.Detection.Enabled && config.Detection.GuessLayersFromName;
+            bool requireTagOrRule = config == null || config.Detection == null || config.Detection.RequireTagOrRule;
+
+            int droppedPairs = 0;
+            int droppedLines = 0;
+            int resolvedByRule = 0;
+            int resolvedByGuess = 0;
+            List<CadSegment> kept = new List<CadSegment>(outcome.Segments.Count);
+
+            foreach (CadSegment segment in outcome.Segments)
+            {
+                if (segment == null)
+                {
+                    continue;
+                }
+
+                if (!TraceSystems.IsTraceable(segment.System))
+                {
+                    // Skip hatched walls/columns and gray-halftone architectural background unless an
+                    // explicit drawing tag or leader arrow confirmed it.
+                    if (segment.IsArchBackground)
+                    {
+                        if (string.Equals(segment.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase))
+                        {
+                            droppedPairs++;
+                        }
+                        else
+                        {
+                            droppedLines++;
+                        }
+                        continue;
+                    }
+                    LayerMatch match = matcher.Match(segment.Layer);
+                    if (!match.Ignored && TraceSystems.IsTraceable(match.System))
+                    {
+                        segment.System = match.System;
+                        segment.Confidence = Math.Max(segment.Confidence, match.Confidence > 0 ? match.Confidence : 0.85);
+                        if (!segment.HasSize)
+                        {
+                            ApplySecondaryLayerSize(segment, match.FixedSize);
+                        }
+                        resolvedByRule++;
+                    }
+                    else if (guessNames && !match.Ignored)
+                    {
+                        TraceSystem guess;
+                        if (TryFromLayerName(segment.Layer, out guess) && TraceSystems.IsTraceable(guess))
+                        {
+                            segment.System = guess;
+                            segment.Confidence = Math.Min(segment.Confidence > 0 ? segment.Confidence : 0.65, 0.65);
+                            segment.AddFlag(SegmentFlags.SystemGuessed);
+                            if (!segment.HasSize)
+                            {
+                                ApplySecondaryLayerSize(segment, null);
+                            }
+                            resolvedByGuess++;
+                        }
+                    }
+                }
+
+                if (!TraceSystems.IsTraceable(segment.System))
+                {
+                    if (requireTagOrRule)
+                    {
+                        if (string.Equals(segment.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase))
+                        {
+                            droppedPairs++;
+                        }
+                        else
+                        {
+                            droppedLines++;
+                        }
+                        continue;
+                    }
+                    segment.State = SegmentStates.Excluded;
+                    segment.AddFlag(SegmentFlags.LayerUnmapped);
+                }
+
+                kept.Add(segment);
+            }
+
+            outcome.Segments = kept;
+            if (summary != null)
+            {
+                summary.UntaggedPairsDropped = droppedPairs;
+                summary.UntaggedLinesDropped = droppedLines;
+            }
+            if (droppedPairs > 0 || droppedLines > 0)
+            {
+                outcome.Notes.Add(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Geometry-first: skipped {0} untagged paired run(s) and {1} untagged line(s) with no matching tag or layer rule.",
+                    droppedPairs, droppedLines));
+            }
+            if (resolvedByRule > 0 || resolvedByGuess > 0)
+            {
+                outcome.Notes.Add(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Secondary layer fallback resolved {0} run(s) from layer rules and {1} from layer names.",
+                    resolvedByRule, resolvedByGuess));
+            }
+        }
+
+        private static void ApplySecondaryLayerSize(CadSegment segment, string fixedSize)
+        {
+            string text = string.IsNullOrWhiteSpace(fixedSize) ? segment.Layer : fixedSize;
+            string source = string.IsNullOrWhiteSpace(fixedSize) ? SizeSources.Layer : SizeSources.Rule;
+            SizeParser.SizeResult size = SizeParser.Parse(text, segment.System.IsPipe());
+            if (size.IsEmpty)
+            {
+                return;
+            }
+            if (string.Equals(segment.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase) && segment.WidthMm.HasValue && !segment.System.IsPipe())
+            {
+                if (size.WidthMm.HasValue && Math.Abs(size.WidthMm.Value - segment.WidthMm.Value) > 60
+                    && (!size.HeightMm.HasValue || Math.Abs(size.HeightMm.Value - segment.WidthMm.Value) > 60))
+                {
+                    segment.AddFlag(SegmentFlags.SizeConflict);
+                    segment.SizeText = "paired edges (" + size.WidthMm.Value + "x" + (size.HeightMm ?? 0) + " on layer)";
+                }
+                if (size.HeightMm.HasValue && !segment.HeightMm.HasValue)
+                {
+                    segment.HeightMm = size.HeightMm;
+                }
+                return;
+            }
+            SizeParser.Apply(segment, size);
+            if (segment.HasSize)
+            {
+                segment.SizeSource = source;
+            }
+        }
+
         // ------------------------------------------------------------------ after the tag pass
 
         /// <summary>
@@ -546,7 +1088,7 @@ namespace FlowTrace.Core.Cad
                         tally.TryGetValue(segment.System, out current);
                         tally[segment.System] = current + 1;
                     }
-                    if (segment.HasFlag(SegmentFlags.SystemFromTag))
+                    if (segment.HasFlag(SegmentFlags.SystemFromTag) || segment.HasFlag(SegmentFlags.TagPropagated))
                     {
                         fromTag.Add(segment.Layer);
                     }

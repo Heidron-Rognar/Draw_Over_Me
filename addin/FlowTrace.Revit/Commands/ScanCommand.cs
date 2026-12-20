@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -14,9 +14,10 @@ using FlowTrace.Ui;
 namespace FlowTrace.Commands
 {
     /// <summary>
-    /// Step 1: read the CAD overlay and show what is there. The scan itself changes nothing, but
-    /// "Map layers now" chains into mapping, preview and build, so the command must be Manual:
-    /// Revit refuses to open the build's transaction group inside a ReadOnly command.
+    /// Step 1: detect the imported / linked DWG, find duct-like and CHWP-like geometry across all
+    /// layers, read the drawing's tags (e.g. "SAD 450 x 200", "CHWP 400 dia" / "CHWP Ø400"), and
+    /// offer to draw them straight away. Layer mapping stays available as a secondary fallback.
+    /// Command is Manual because "Draw ducts &amp; pipes" chains into BuildCommand.RunBuild.
     /// </summary>
     [Transaction(TransactionMode.Manual)]
     public sealed class ScanCommand : IExternalCommand
@@ -43,6 +44,12 @@ namespace FlowTrace.Commands
                         "No imported or linked CAD was found in this model.\r\n\r\n" +
                         "Insert > Link CAD (or Import CAD) and place it on the level you are tracing, then scan again.");
                     return Result.Cancelled;
+                }
+
+                bool geometryFirst = config.Detection == null || (config.Detection.Enabled && config.Detection.GeometryFirst);
+                if (geometryFirst && scan.HasGeometry)
+                {
+                    return RunGeometryFirstScan(doc, uidoc, config, scan);
                 }
 
                 StringBuilder content = new StringBuilder();
@@ -103,6 +110,143 @@ namespace FlowTrace.Commands
                 message = ex.Message;
                 Dialogs.Error("FlowTrace - scan", ex.Message);
                 return Result.Failed;
+            }
+        }
+
+        private static Result RunGeometryFirstScan(Document doc, UIDocument uidoc, FlowTraceConfig config, ScanResult scan)
+        {
+            PreviewModel preview = Pipeline.Preview(doc, config, false);
+            string folder = Workspace.ResolveFolder(doc, config);
+
+            StringBuilder content = new StringBuilder();
+            content.AppendLine(scan.SummaryLine);
+            foreach (CadImportInfo info in scan.Imports)
+            {
+                content.AppendFormat(CultureInfo.InvariantCulture,
+                    " - {0}  [{1}]  {2} curves{3}\r\n",
+                    info.Name,
+                    info.IsLinked ? "link" : "import",
+                    info.CurveCount,
+                    string.IsNullOrEmpty(info.LevelName) ? "" : "  on " + info.LevelName);
+            }
+
+            content.AppendLine();
+            if (preview.Tags != null && preview.Tags.HasSource)
+            {
+                content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "Tags: {0} ({1} read, {2} size tags, {3} applied)",
+                    System.IO.Path.GetFileName(preview.Tags.SourceFile),
+                    preview.Tags.LabelsRead,
+                    preview.Tags.LabelsWithSize,
+                    preview.Tags.Applied));
+                if (preview.Tags.MatchedByLeaderArrow > 0)
+                {
+                    content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Pinned {0} tag(s) directly by DWG leader arrow tips.", preview.Tags.MatchedByLeaderArrow));
+                }
+                if (preview.Tags.ConcentricElbows > 0 || preview.Tags.DuctReducers > 0 || preview.Tags.HvacBlocksMatched > 0)
+                {
+                    content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Topology: {0} elbow(s), {1} reducer(s), {2} HVAC block(s) matched.",
+                        preview.Tags.ConcentricElbows, preview.Tags.DuctReducers, preview.Tags.HvacBlocksMatched));
+                }
+                if (preview.Tags.DoorLeavesRejected > 0 || preview.Tags.ColumnStubsFlagged > 0)
+                {
+                    content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Filtered: {0} door leaf(s), {1} column stub(s).",
+                        preview.Tags.DoorLeavesRejected, preview.Tags.ColumnStubsFlagged));
+                }
+                if (preview.Tags.GlobalSwapsResolved > 0)
+                {
+                    content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Resolved {0} crowded-corridor tag conflict(s) globally.", preview.Tags.GlobalSwapsResolved));
+                }
+                if (preview.Tags.LearnedMemoryHits > 0 || preview.Tags.StyleCalibrationHits > 0)
+                {
+                    content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Self-learning: {0} run(s) from memory, {1} from drawing style.",
+                        preview.Tags.LearnedMemoryHits, preview.Tags.StyleCalibrationHits));
+                }
+                if (preview.Tags.Propagated > 0)
+                {
+                    content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Propagated to {0} connected run(s).", preview.Tags.Propagated));
+                }
+            }
+            else
+            {
+                content.AppendLine("Tags: no readable DWG/DXF/CSV tag file found (using layer fallback only).");
+            }
+
+            content.AppendLine();
+            if (preview.Counts.Segments > 0)
+            {
+                content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "Detected {0} duct / CHW run(s) ({1:0.0} m total, {2} flagged):",
+                    preview.Counts.Segments, preview.Counts.TotalLengthM, preview.Counts.Flagged));
+                foreach (PreviewSystemSummary system in preview.Systems)
+                {
+                    if (system.Count > 0)
+                    {
+                        content.AppendFormat(CultureInfo.InvariantCulture,
+                            " - {0}: {1} run(s), {2:0.0} m\r\n", system.Name, system.Count, system.LengthM);
+                    }
+                }
+            }
+            else
+            {
+                content.AppendLine("No duct or CHW runs were confirmed yet.");
+            }
+
+            if (preview.Notes.Count > 0)
+            {
+                content.AppendLine();
+                content.AppendLine(Dialogs.JoinLines(preview.Notes, 5));
+            }
+
+            if (preview.Counts.Segments > 0)
+            {
+                int choice = Dialogs.Choice(
+                    "FlowTrace - scan & detect",
+                    "Detected " + preview.Counts.Segments + " duct / CHW run(s)",
+                    content.ToString(),
+                    "Draw ducts & pipes",
+                    "Open output folder (preview)",
+                    "Tags & options");
+
+                if (choice == 0)
+                {
+                    return BuildCommand.RunBuild(doc, config, preview);
+                }
+                if (choice == 1)
+                {
+                    Dialogs.OpenFolder(folder);
+                }
+                else if (choice == 2)
+                {
+                    return TagsCommand.OpenTags(doc, scan, config);
+                }
+                return Result.Succeeded;
+            }
+            else
+            {
+                int choice = Dialogs.Choice(
+                    "FlowTrace - scan & detect",
+                    "No runs confirmed from geometry + tags",
+                    content.ToString(),
+                    "Pick DWG tag file",
+                    "Layer mapping (optional)",
+                    "Close");
+
+                if (choice == 0)
+                {
+                    return TagsCommand.OpenTags(doc, scan, config);
+                }
+                if (choice == 1)
+                {
+                    return MappingCommand.OpenMapping(doc, config, scan, uidoc);
+                }
+                return Result.Succeeded;
             }
         }
     }

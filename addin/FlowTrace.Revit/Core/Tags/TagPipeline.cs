@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using FlowTrace.Core.Cad;
@@ -52,6 +52,32 @@ namespace FlowTrace.Core
             }
         }
 
+        /// <summary>
+        /// Resolves and reads the label file (linked DWG, imported DWG matched by name, DXF or CSV)
+        /// without modifying any segments. Shared by geometry-first and layer-first pipelines.
+        /// </summary>
+        public static LabelSet ReadLabels(FlowTraceConfig config, ScanResult scan, out LabelSourceResult source, out CadImportInfo import, out string error)
+        {
+            source = LabelSource.Resolve(config, scan);
+            import = null;
+            error = null;
+            if (!source.Found)
+            {
+                return null;
+            }
+            try
+            {
+                LabelSet labels = LabelReader.Read(source.Path, config.Tags);
+                import = PickImport(scan, source.Path);
+                return labels;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+        }
+
         public static TagMatchSummary Apply(FlowTraceConfig config, ScanResult scan, TraceOutcome outcome)
         {
             if (outcome == null)
@@ -64,7 +90,10 @@ namespace FlowTrace.Core
             }
 
             TagMatchSummary summary = new TagMatchSummary();
-            LabelSourceResult source = LabelSource.Resolve(config, scan);
+            LabelSourceResult source;
+            CadImportInfo import;
+            string error;
+            LabelSet labels = ReadLabels(config, scan, out source, out import, out error);
             if (!source.Found)
             {
                 summary.SourceFile = "";
@@ -81,21 +110,15 @@ namespace FlowTrace.Core
                 summary.Notes.Add(source.Note);
             }
 
-            LabelSet labels;
-            try
+            if (error != null || labels == null)
             {
-                labels = LabelReader.Read(source.Path, config.Tags);
-            }
-            catch (Exception ex)
-            {
-                summary.Notes.Add("Reading the tag file failed: " + ex.Message);
+                summary.Notes.Add("Reading the tag file failed: " + (error ?? "empty result"));
                 outcome.Tags = summary;
                 SystemDetector.FinalizeAfterTags(outcome, config);
                 return summary;
             }
 
             summary.Units = labels.Units;
-            CadImportInfo import = PickImport(scan, source.Path);
             if (import != null && string.IsNullOrEmpty(import.SourcePath))
             {
                 summary.Notes.Add("The CAD is imported (not linked), so the drawing's own placement is unknown; "

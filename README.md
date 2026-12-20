@@ -11,13 +11,15 @@ until you have seen every run, every flag and every exclusion.
 ```
  imported / linked DWG
           |
-   Scan CAD (read only)  ->  layers, curve counts, warnings
+   Scan & Detect         ->  detect duct-like (paired edges) & pipe-like (single line) geometry
+          |                  across ALL layers + read tags ("SAD 450 x 200", "CHWP 400 dia" / Ø400)
+          |                  -> propagate along connected runs -> offer "Draw ducts & pipes"
           |
-   Layer mapping         ->  duct / CHW systems, tolerances, level
-          |
-   Size tags (read only) ->  duct / pipe sizes from the drawing's tags (read from the DWG)
+   Size tags (optional)  ->  pick/test the DWG, DXF or CSV tag file if auto-detect missed it
           |
    Preview (read only)   ->  FlowTrace/preview-latest.json  +  browser review page
+          |
+   Layer mapping (opt.)  ->  secondary fallback rules, tolerances & workflow mode toggle
           |
    Build (transactional) ->  native ducts + pipes, SourceId tagged, duplicate safe
           |
@@ -35,7 +37,7 @@ update.cmd --source
 ```
 
 `--source` builds the add-in for the Revit versions found on your machine and installs it. Then
-**restart Revit**: a **FlowTrace** tab appears with `Scan CAD · Layer mapping · Size tags · Preview · Build · Take-off`.
+**restart Revit**: a **FlowTrace** tab appears with `Scan & Detect · Size tags · Preview · Layer mapping (optional) · Build · Take-off`.
 
 Don't want to build? Install a published release instead:
 
@@ -46,19 +48,19 @@ update.cmd
 That downloads the release asset matching each installed Revit year, verifies its SHA-256 and writes
 the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updater reference.
 
-### The review loop
+### The primary workflow (geometry + tags first)
 
-1. **Scan CAD** — pick the level/view where the DWG sits, read every curve.
-2. **Layer mapping** — map each CAD layer to a system (`duct-supply`, `chw-return`, …) or `ignore`.
-   Layers the rules do not cover are still detected where the name is unambiguous (`M-HVAC-SAD`,
-   `H-P-CHW-R`) or a size tag names a system (`600x400 SAD`, `DN150 CHWS`). Every guess is flagged
-   (`system guessed` / `system from tag`), shown with its source on the review page, and a rule you
-   set always wins — see [docs/MAPPING.md](docs/MAPPING.md).
-3. **Size tags** — the linked DWG is read directly (Revit never exposes imported CAD text, so FlowTrace
-   reads the drawing file itself; a DXF or `Text,X,Y` CSV also works). Duct and pipe sizes come from
-   the drawing's own tags; a tag beats a layer rule, and a tag that cannot be placed unambiguously is
-   reported instead of guessed — see [docs/TAGS.md](docs/TAGS.md).
-4. **Preview** — writes `FlowTrace/preview-latest.json` next to your `.rvt`.
+1. **Scan & Detect** — finds the imported or linked DWG, detects duct-like paired parallel edges
+   (including elongated rectangles) and pipe-like single lines across **all** layers, reads tags
+   directly from the DWG (`SAD 450 x 200`, `CHWP 400 dia`, `CHWP Ø400`, `DN150 CHWS`, split labels),
+   propagates labels along connected matching runs, drops untagged background walls/grids, and lets
+   you go straight to **Draw ducts & pipes**.
+2. **Size tags** *(optional)* — if the DWG is embedded or tags live in a companion DXF/CSV, pick
+   the file and test the match before building.
+3. **Preview** — writes `FlowTrace/preview-latest.json` next to your `.rvt` (schema v5).
+4. **Layer mapping** *(optional secondary fallback)* — only needed to override specific layers,
+   ignore noisy layers, tune tolerances, or switch back to `layer rules first`. See
+   [docs/MAPPING.md](docs/MAPPING.md).
 5. **Review page** — the browser app in `web/`:
 
    ```cmd
@@ -67,10 +69,10 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
    npm run dev
    ```
 
-   Drag `preview-latest.json` onto the page, approve/exclude runs, fix sizes, re-map layers, then
-   **Export decisions** as `preview-latest.decisions.json` in the same folder.
+   Drag `preview-latest.json` onto the page, approve/exclude runs, fix sizes, optionally override
+   layers, then **Export decisions** as `preview-latest.decisions.json` in the same folder.
 6. **Build** — FlowTrace re-reads the preview and the decisions file, asks for confirmation, then
-   creates ducts/pipes in chunked transactions inside one transaction group.
+   creates native ducts/pipes in chunked transactions inside one transaction group.
 7. **Take-off** — CSV quantities by level, system and size, plus a separate exclusions file.
 
 ---
@@ -80,14 +82,14 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 | Step | Behaviour |
 | --- | --- |
 | CAD access | `ImportInstance` (imported **and** linked), nested block geometry, transforms applied. Geometry is already in Revit internal units — no unit guessing. |
-| Layers | Read from the CAD graphics style category (`A-DUCT-SUPPLY`, `H-P-CHWS`, …). Ordered wildcard / contains / exact / regex rules decide the system. |
-| Runs | Single-line centre-line layers **or** paired-edge ducts. The mode is detected per layer (`auto`) or forced in config. |
-| Cleaning | Endpoint snapping, collinear merging, duplicate removal, minimum length, per-system dedupe. |
-| Sizes | From the drawing's **size tags** first (`600x400`, `DN150`, `Ø200`), then `layer rule size`, then the layer name, then the paired-edge width. Every run records where its size came from (`sizeSource`). Unknown sizes are flagged, and by default **not built**. |
-| Tags | Read straight from the linked DWG (or a DXF / `Text,X,Y` CSV of the same drawing), joined to the traced runs by position using the CAD link's transform. Ambiguous, far-away and shape-mismatched tags are reported, never applied. A tag that names a system (`600x400 SAD`, `DN150 CHWS`) also sets the run's system — flagged `system from tag`. |
-| Systems | Ordered layer rules first; then, for unmapped layers only, an unambiguous layer name or a size tag naming a system. Ambiguous names stay unmapped; every guess is flagged and a rule always wins. |
+| Geometry detection | Primary mode (`detection.geometryFirst = true`, schema v5) scans curves across **all** layers regardless of layer name. Angle-bucketed sweep-and-prune pairs parallel duct edges (including split elongated rectangles) and keeps unpaired straight lines for pipes — even when everything sits on layer `0`. |
+| Tags & sizes | Read straight from the linked/imported DWG (DXF / `Text,X,Y` CSV also work). Decodes `\U+XXXX` / `%%c` diameter symbols, glued tokens (`SAD450x200`), `400 dia` / `Ø400`, and bare `CHWP` (defaults to CHW — Supply, flagged). Combines split system + size labels and splits parallel CHWS/CHWR lines mistakenly paired together. |
+| Leader & semantics companion | Offline in-process `DwgCompanionEngine` extracts `MLEADER` arrow tips (including multi-arrow multileaders), classic `LEADER` entities (DWG & DXF), and loose short `LINE`/`LWPOLYLINE` dogleg leader chains (up to 3 hops). Arrow hits outrank text proximity in crowded corridors; un-anchored tags use text-rotation alignment and geometry affinity. Also reads DWG linetype/color semantics (dropped by Revit's `ImportInstance`) to guard propagation and favor `CENTER` pipe lines. |
+| Propagation | Directly tagged runs propagate system and size along connected elbows and continuations of matching width/diameter or collinear single lines (up to `maxPropagationHops`, default 12), flagged `propagated from tagged run`. |
+| Layers (secondary) | Only applied where no tag settled a run (explicit exact rules beat name guesses). Untagged background runs with no tag and no layer rule are skipped when `requireTagOrRule` is on. Layer rules remain optional and can still be switched to `layer rules first`. |
+| Cleaning | Endpoint snapping, cross-layer collinear merging for paired edges, same-layer merging for single lines, duplicate removal, minimum length. |
 | Levels | Level of the CAD import, else nearest level below, else the lowest level; can be forced by name. Elevation = level + per-system offset. |
-| Build | `Duct.Create` / `Pipe.Create` with types and system types that already exist in the project. Sizes applied by parameter name. |
+| Build | `Duct.Create` / `Pipe.Create` with types and system types that already exist in the project. Sizes applied by parameter name (`width >= height`). |
 | Traceability | Every created element carries its CAD `SourceId` in extensible storage + comments, so re-runs skip duplicates and quantities reconcile. |
 | Failures | Per-element error log, failure ratio threshold, automatic rollback of the whole group. |
 

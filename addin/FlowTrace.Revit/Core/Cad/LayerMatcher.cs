@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -15,6 +15,8 @@ namespace FlowTrace.Core.Cad
         public string FixedSize { get; set; }
         public double Confidence { get; set; }
         public bool Ignored { get; set; }
+        /// <summary>True when matched by an exact rule written by the user (vs generic wildcard defaults).</summary>
+        public bool IsExplicitRule { get; set; }
         public string Note { get; set; }
 
         public static LayerMatch Unmapped(string layer)
@@ -89,6 +91,7 @@ namespace FlowTrace.Core.Cad
                 }
                 match.System = compiled.System;
                 match.Ignored = compiled.System == TraceSystem.Ignore;
+                match.IsExplicitRule = string.Equals(compiled.Rule.Match, "exact", StringComparison.OrdinalIgnoreCase);
                 match.FixedSize = compiled.Rule.Size;
                 match.Note = compiled.Rule.Note;
                 match.MatchedBy = compiled.Rule.Match + ":" + compiled.Rule.Pattern;
