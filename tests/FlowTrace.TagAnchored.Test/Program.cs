@@ -209,7 +209,7 @@ internal static class Program
             List<CadSegment> seeded2 = new List<CadSegment>();
             foreach (CadSegment seg in segments2)
             {
-                if (seg != null && seg.HasFlag(SegmentFlags.TagAnchored))
+                if (seg != null && result2.Seeded.Contains(seg))
                 {
                     seeded2.Add(seg);
                     Console.WriteLine("  seeded {0} ({1:0}..{2:0}, {3:0}..{4:0}) w={5} h={6} src={7}",
