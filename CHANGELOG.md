@@ -4,6 +4,8 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
 
 ## Unreleased
 
+## 0.6.0 — tags first: draw over tagged runs only
+
 ### Added
 - **Tag-anchored tracing is now the default workflow (config schema v6, `detection.tagAnchored`).**
   FlowTrace reads the drawing's tags first and draws only over the geometry each tag names, instead
