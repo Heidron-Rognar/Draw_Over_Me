@@ -130,6 +130,8 @@ export interface PreviewSettings {
   systemDetectionEnabled?: boolean;
   /** True when geometry + tags ran first and layer rules were secondary (schema v5). */
   geometryFirst?: boolean;
+  /** True when tags seeded the runs and only tagged geometry was drawn over (schema v6). */
+  tagAnchored?: boolean;
 }
 
 /** How the drawing's size tags were read and placed (schema v3–v5). */
@@ -177,6 +179,10 @@ export interface PreviewTagInfo {
   styleCalibrationHits?: number;
   /** Candidate runs left out because their tag did not name a system. */
   droppedCandidates?: number;
+  /** Tag-anchored mode: runs were seeded from drawing tags; untagged lines were not drawn. */
+  tagAnchored?: boolean;
+  /** Tag-anchored mode: runs drawn over directly from their tags, before propagation. */
+  anchoredSeeds?: number;
   /** Layers whose system was detected without a rule. */
   detectedLayers?: PreviewLayerSummary[];
   notes?: string[];

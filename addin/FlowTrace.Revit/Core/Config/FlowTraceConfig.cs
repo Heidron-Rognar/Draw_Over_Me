@@ -348,6 +348,18 @@ namespace FlowTrace.Core.Config
         /// </summary>
         public bool GeometryFirst { get; set; } = true;
 
+        /// <summary>
+        /// Tag-anchored tracing (default, schema v6): read the drawing's tags FIRST and draw only
+        /// over the geometry a tag actually names - a rectangular duct tag seeds the paired edges
+        /// whose gap matches the tag, a CHWP/CHWS/CHWR tag seeds the single pipe line (or the one
+        /// edge of a double-line pipe pair) it sits on - then grow that tagged run along its own
+        /// elbows/continuations. Every other line in the drawing (walls, grids, doors, untagged
+        /// ducts) is left alone instead of becoming a duct/pipe candidate. Set false to go back to
+        /// the older geometry-first sweep, which candidates every line and falls back to layer
+        /// rules for runs no tag settled.
+        /// </summary>
+        public bool TagAnchored { get; set; } = true;
+
         /// <summary>Secondary fallback: guess a system from the layer name (SAD / SUPPLY, RAD / RETURN, CHWS, ...).</summary>
         public bool GuessLayersFromName { get; set; } = true;
 
@@ -436,7 +448,7 @@ namespace FlowTrace.Core.Config
 
     public static class ConfigStore
     {
-        public const int CurrentSchemaVersion = 5;
+        public const int CurrentSchemaVersion = 6;
         public const string ProjectConfigFileName = "flowtrace.config.json";
 
         public static string UserConfigPath
@@ -541,6 +553,8 @@ namespace FlowTrace.Core.Config
             // v2 -> v3: size tags (Tags block). Defaults fill both in, so no data moves.
             // v3 -> v4: system detection (Detection block). Defaults fill it in, so no data moves.
             // v4 -> v5: geometry-and-tags-first mode (layers secondary). Defaults fill it in.
+            // v5 -> v6: tag-anchored mode (Detection.TagAnchored, default on). Defaults fill it in;
+            // an older saved profile keeps every other setting exactly as it was.
             config.SchemaVersion = CurrentSchemaVersion;
         }
 

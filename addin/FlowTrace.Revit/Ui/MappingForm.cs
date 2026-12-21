@@ -220,10 +220,10 @@ namespace FlowTrace.Ui
             };
 
             workflowMode = MakeCombo(
-                new[] { "geometry + tags first", "layer rules first" },
-                (_original.Detection == null || _original.Detection.GeometryFirst) ? "geometry + tags first" : "layer rules first",
+                new[] { "tags first (draw over tagged runs)", "geometry + tags first", "layer rules first" },
+                WorkflowModeText(_original),
                 new Point(col1, row3Control));
-            workflowMode.Width = 190;
+            workflowMode.Width = 262;
 
             systemDetection = MakeCombo(new[] { "on", "off" }, DetectionOn ? "on" : "off", new Point(col2, row3Control));
             systemDetection.Width = 110;
@@ -397,18 +397,30 @@ namespace FlowTrace.Ui
                 }
             }
 
-            bool geomFirst = _original.Detection == null || _original.Detection.GeometryFirst;
+            string workflow = WorkflowModeText(_original);
             _summary.Text = string.Format(
                 CultureInfo.InvariantCulture,
-                geomFirst
-                    ? "{0}   |   Optional fallback: geometry + tags run first; map layers only to override or ignore specific layers."
-                    : "{0}   |   {1} layer(s) need a decision. Map them to Duct / CHW, or set them to ignore.",
+                string.Equals(workflow, "tags first (draw over tagged runs)", StringComparison.OrdinalIgnoreCase)
+                    ? "{0}   |   Tags first: only geometry named by a drawing tag (SAD 450x200, CHWP, CHWS...) is drawn over; map layers only as a fallback for untagged drawings."
+                    : string.Equals(workflow, "geometry + tags first", StringComparison.OrdinalIgnoreCase)
+                        ? "{0}   |   Optional fallback: geometry + tags run first; map layers only to override or ignore specific layers."
+                        : "{0}   |   {1} layer(s) need a decision. Map them to Duct / CHW, or set them to ignore.",
                 _scan.SummaryLine, unmapped);
         }
 
         private bool DetectionOn
         {
             get { return _original.Detection == null || _original.Detection.Enabled; }
+        }
+
+        private static string WorkflowModeText(FlowTraceConfig config)
+        {
+            if (config == null || config.Detection == null || config.Detection.GeometryFirst)
+            {
+                bool anchored = config == null || config.Detection == null || config.Detection.TagAnchored;
+                return anchored ? "tags first (draw over tagged runs)" : "geometry + tags first";
+            }
+            return "layer rules first";
         }
 
         private void AutoGuess()
@@ -500,7 +512,9 @@ namespace FlowTrace.Ui
             config.Geometry.LevelName = _levelOverride.Text.Trim();
             config.Geometry.DuctAspectRatio = (double)_ductAspectRatio.Value;
             config.Detection.Enabled = string.Equals(Convert.ToString(_systemDetection.SelectedItem, CultureInfo.InvariantCulture), "on", StringComparison.OrdinalIgnoreCase);
-            config.Detection.GeometryFirst = string.Equals(Convert.ToString(_workflowMode.SelectedItem, CultureInfo.InvariantCulture), "geometry + tags first", StringComparison.OrdinalIgnoreCase);
+            string workflow = Convert.ToString(_workflowMode.SelectedItem, CultureInfo.InvariantCulture) ?? "";
+            config.Detection.TagAnchored = string.Equals(workflow, "tags first (draw over tagged runs)", StringComparison.OrdinalIgnoreCase);
+            config.Detection.GeometryFirst = !string.Equals(workflow, "layer rules first", StringComparison.OrdinalIgnoreCase);
             config.Detection.PropagateTagsAlongRuns = string.Equals(Convert.ToString(_propagateTags.SelectedItem, CultureInfo.InvariantCulture), "on", StringComparison.OrdinalIgnoreCase);
             config.Detection.RequireTagOrRule = string.Equals(Convert.ToString(_requireTagOrRule.SelectedItem, CultureInfo.InvariantCulture), "on", StringComparison.OrdinalIgnoreCase);
             config.Normalize();

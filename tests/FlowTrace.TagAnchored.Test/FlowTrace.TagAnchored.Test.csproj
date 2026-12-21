@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Revit-free regression test for tag-anchored tracing. Links the pure-C# core files (the ones
+    with no Autodesk.Revit dependency) straight from the add-in and runs a synthetic drawing
+    through BuildAllEdges -> PairGeometryFirst -> RunCleaner -> TagAnchoredTracer -> propagation:
+    a tagged SAD duct with an elbow, a CHWS/CHWR double-line pipe pair, plus wall pairs, a grid,
+    a branch duct and door/room decoy labels that must NOT be drawn.
+
+    Run: dotnet run --project tests/FlowTrace.TagAnchored.Test -c Release
+    Exit code 0 = all checks passed.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>10.0</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ACadSharp" Version="3.8.67" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Model/TracePoint.cs" Link="Core/TracePoint.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Model/TraceSystem.cs" Link="Core/TraceSystem.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Model/CadSegment.cs" Link="Core/CadSegment.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Model/SizeParser.cs" Link="Core/SizeParser.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Model/CadTransform.cs" Link="Core/CadTransform.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Model/PreviewModel.cs" Link="Core/PreviewModel.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Model/TraceExclusion.cs" Link="Core/TraceExclusion.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Geometry/GeometryMath.cs" Link="Core/GeometryMath.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Geometry/CenterlineBuilder.cs" Link="Core/CenterlineBuilder.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Geometry/RunCleaner.cs" Link="Core/RunCleaner.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Cad/ScanResult.cs" Link="Core/ScanResult.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Cad/LayerMatcher.cs" Link="Core/LayerMatcher.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Cad/SystemDetector.cs" Link="Core/SystemDetector.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Config/FlowTraceConfig.cs" Link="Core/FlowTraceConfig.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Json/Json.cs" Link="Core/Json.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/LabelSet.cs" Link="Core/LabelSet.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/DwgLabelReader.cs" Link="Core/DwgLabelReader.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/DxfLabelReader.cs" Link="Core/DxfLabelReader.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/CsvLabelReader.cs" Link="Core/CsvLabelReader.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/Xf2.cs" Link="Core/Xf2.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/DwgCompanionEngine.cs" Link="Core/DwgCompanionEngine.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/MepTopologyEngine.cs" Link="Core/MepTopologyEngine.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/GlobalAssignment.cs" Link="Core/GlobalAssignment.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/LearningStore.cs" Link="Core/LearningStore.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/LabelSource.cs" Link="Core/LabelSource.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/TagPipeline.cs" Link="Core/TagPipeline.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/TagMatcher.cs" Link="Core/TagMatcher.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Tags/TagAnchoredTracer.cs" Link="Core/TagAnchoredTracer.cs" />
+  </ItemGroup>
+
+</Project>

@@ -11,9 +11,10 @@ until you have seen every run, every flag and every exclusion.
 ```
  imported / linked DWG
           |
-   Scan & Detect         ->  detect duct-like (paired edges) & pipe-like (single line) geometry
-          |                  across ALL layers + read tags ("SAD 450 x 200", "CHWP 400 dia" / Ø400)
-          |                  -> propagate along connected runs -> offer "Draw ducts & pipes"
+   Scan & Detect         ->  read tags first ("SAD 450 x 200", "CHWP 400 dia" / Ø400), seed only the
+          |                  duct / CHWP geometry each tag names (paired edges matching the tag size,
+          |                  the single pipe line it sits on), grow along that run's own elbows
+          |                  -> offer "Draw ducts & pipes"
           |
    Size tags (optional)  ->  pick/test the DWG, DXF or CSV tag file if auto-detect missed it
           |
@@ -48,13 +49,15 @@ update.cmd
 That downloads the release asset matching each installed Revit year, verifies its SHA-256 and writes
 the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updater reference.
 
-### The primary workflow (geometry + tags first)
+### The primary workflow (tags first)
 
-1. **Scan & Detect** — finds the imported or linked DWG, detects duct-like paired parallel edges
-   (including elongated rectangles) and pipe-like single lines across **all** layers, reads tags
-   directly from the DWG (`SAD 450 x 200`, `CHWP 400 dia`, `CHWP Ø400`, `DN150 CHWS`, split labels),
-   propagates labels along connected matching runs, drops untagged background walls/grids, and lets
-   you go straight to **Draw ducts & pipes**.
+1. **Scan & Detect** — finds the imported or linked DWG, reads its tags first (`SAD 450 x 200`,
+   `CHWP 400 dia`, `CHWP Ø400`, `DN150 CHWS`, split labels), then draws over only the geometry each
+   tag names: a rectangular tag seeds the paired duct edges whose gap matches the tag, a CHWP tag
+   seeds the single pipe line it sits on (or its own line of a double-line CHW pair — never the
+   centreline between supply and return). Seeded runs then grow along their own elbows and
+   continuations; every other line in the drawing (walls, grids, untagged ducts) is left alone.
+   Layer rules remain as a fallback for drawings with no readable tags.
 2. **Size tags** *(optional)* — if the DWG is embedded or tags live in a companion DXF/CSV, pick
    the file and test the match before building.
 3. **Preview** — writes `FlowTrace/preview-latest.json` next to your `.rvt` (schema v5).
@@ -82,10 +85,10 @@ the add-in manifest. See [docs/UPDATING.md](docs/UPDATING.md) for the full updat
 | Step | Behaviour |
 | --- | --- |
 | CAD access | `ImportInstance` (imported **and** linked), nested block geometry, transforms applied. Geometry is already in Revit internal units — no unit guessing. |
-| Geometry detection | Primary mode (`detection.geometryFirst = true`, schema v5) scans curves across **all** layers regardless of layer name. Angle-bucketed sweep-and-prune pairs parallel duct edges (including split elongated rectangles) and keeps unpaired straight lines for pipes — even when everything sits on layer `0`. |
+| Geometry detection | Tag-anchored mode (`detection.tagAnchored = true`, schema v6) reads the DWG tags first and seeds only matching geometry: paired duct edges (angle-bucketed sweep-and-prune, including elongated rectangles and cross-layer pairs) whose gap matches a rectangular tag, and single pipe lines for CHWP/CHWS/CHWR tags. Curves are scanned across **all** layers regardless of layer name — even on layer `0` — but a line becomes a duct/pipe only when a tag (or a tagged run) reaches it. |
 | Tags & sizes | Read straight from the linked/imported DWG (DXF / `Text,X,Y` CSV also work). Decodes `\U+XXXX` / `%%c` diameter symbols, glued tokens (`SAD450x200`), `400 dia` / `Ø400`, and bare `CHWP` (defaults to CHW — Supply, flagged). Combines split system + size labels and splits parallel CHWS/CHWR lines mistakenly paired together. |
 | Leader & semantics companion | Offline in-process `DwgCompanionEngine` extracts `MLEADER` arrow tips (including multi-arrow multileaders), classic `LEADER` entities (DWG & DXF), and loose short `LINE`/`LWPOLYLINE` dogleg leader chains (up to 3 hops). Arrow hits outrank text proximity in crowded corridors; un-anchored tags use text-rotation alignment and geometry affinity. Also reads DWG linetype/color semantics (dropped by Revit's `ImportInstance`) to guard propagation and favor `CENTER` pipe lines. |
-| Propagation | Directly tagged runs propagate system and size along connected elbows and continuations of matching width/diameter or collinear single lines (up to `maxPropagationHops`, default 12), flagged `propagated from tagged run`. |
+| Propagation | Directly tagged runs propagate system and size only along their own run: straight continuations and ~90° elbows of matching width/diameter (mitred paired-edge elbows are joined at the corner first; branches at tees and crossings do not inherit), up to `maxPropagationHops` (default 12), flagged `propagated from tagged run`. |
 | Layers (secondary) | Only applied where no tag settled a run (explicit exact rules beat name guesses). Untagged background runs with no tag and no layer rule are skipped when `requireTagOrRule` is on. Layer rules remain optional and can still be switched to `layer rules first`. |
 | Cleaning | Endpoint snapping, cross-layer collinear merging for paired edges, same-layer merging for single lines, duplicate removal, minimum length. |
 | Levels | Level of the CAD import, else nearest level below, else the lowest level; can be forced by name. Elevation = level + per-system offset. |

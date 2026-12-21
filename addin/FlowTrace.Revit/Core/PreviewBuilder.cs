@@ -39,7 +39,8 @@ namespace FlowTrace.Core
                     TagSource = config.Tags == null ? "" : (config.Tags.SourceFile ?? ""),
                     TagAlignment = config.Tags == null ? "" : (config.Tags.Alignment ?? ""),
                     SystemDetectionEnabled = config.Detection == null || config.Detection.Enabled,
-                    GeometryFirst = config.Detection == null || (config.Detection.Enabled && config.Detection.GeometryFirst)
+                    GeometryFirst = config.Detection == null || (config.Detection.Enabled && config.Detection.GeometryFirst),
+                    TagAnchored = config.Detection != null && config.Detection.Enabled && config.Detection.GeometryFirst && config.Detection.TagAnchored
                 }
             };
 
@@ -243,6 +244,8 @@ namespace FlowTrace.Core
                     LearnedMemoryHits = outcome.Tags.LearnedMemoryHits,
                     StyleCalibrationHits = outcome.Tags.StyleCalibrationHits,
                     DroppedCandidates = outcome.Tags.DroppedCandidates,
+                    TagAnchored = outcome.Tags.TagAnchored,
+                    AnchoredSeeds = outcome.Tags.AnchoredSeeds,
                     DetectedLayers = detectedLayers,
                     Notes = new List<string>(outcome.Tags.Notes ?? new List<string>())
                 };

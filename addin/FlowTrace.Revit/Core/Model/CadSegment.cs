@@ -278,6 +278,7 @@ namespace FlowTrace.Core.Model
         public const string SizeAtJoint = "size tag at joint";
         public const string TagPropagated = "propagated from tagged run";
         public const string ChwSideAssumed = "chw side defaulted to supply";
+        public const string SystemDefaultedSupply = "system defaulted to supply";
         public const string TypeMissing = "revit type missing";
         public const string SizeNotSettable = "size not settable";
         public const string AlreadyInModel = "already in model";

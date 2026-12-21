@@ -661,9 +661,11 @@ export default function App() {
           </>
         )}
         <span className="ml-auto flex items-center gap-2">
-          {preview?.settings?.geometryFirst !== false && preview && (
+          {preview?.settings?.tagAnchored && preview ? (
+            <Badge tone="sky">tags first — tagged runs only</Badge>
+          ) : preview?.settings?.geometryFirst !== false && preview ? (
             <Badge tone="sky">geometry + tags</Badge>
-          )}
+          ) : null}
           {preview?.tags?.hasSource && (
             <span
               className="text-emerald-300/80"

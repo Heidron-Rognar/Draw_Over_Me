@@ -82,6 +82,10 @@ namespace FlowTrace.Core
 
             if (config.Detection != null && config.Detection.Enabled && config.Detection.GeometryFirst)
             {
+                if (config.Detection.TagAnchored)
+                {
+                    return RunTagAnchored(doc, scan, config, out tags);
+                }
                 return RunGeometryFirst(doc, scan, config, out tags);
             }
 
@@ -93,6 +97,232 @@ namespace FlowTrace.Core
                 SystemDetector.FinalizeAfterTags(trace, config);
             }
             return trace;
+        }
+
+        /// <summary>
+        /// Shared candidate building for the geometry-first family: every usable curve becomes a
+        /// paired-edge centreline or a single-line candidate (internal only - which candidates are
+        /// actually drawn is decided by the caller), mitred paired elbows are joined so centrelines
+        /// meet at corners, and levels are seeded.
+        /// </summary>
+        private static TraceOutcome BuildGeometryFirstCandidates(Document doc, ScanResult scan, FlowTraceConfig config)
+        {
+            TraceOutcome outcome = new TraceOutcome();
+            LayerMatcher matcher = new LayerMatcher(config);
+
+            List<Edge> edges = CenterlineBuilder.BuildAllEdges(scan.Curves, matcher, config);
+            outcome.EdgeCount = edges.Count;
+
+            if (edges.Count == 0)
+            {
+                outcome.Notes.Add("No usable CAD curves were found to detect duct or CHW pipe geometry.");
+                outcome.Layers = scan.Layers;
+                return outcome;
+            }
+
+            PairOutcome pairing = CenterlineBuilder.PairGeometryFirst(edges, config);
+            outcome.Pairing = pairing;
+
+            CleanOutcome cleaned = RunCleaner.Clean(pairing.Runs, config, true);
+            outcome.Segments = cleaned.Segments;
+            outcome.Exclusions = cleaned.Exclusions;
+            outcome.Notes.AddRange(cleaned.Notes);
+
+            int elbows = CenterlineBuilder.JoinPairedElbows(outcome.Segments, config);
+            if (elbows > 0)
+            {
+                outcome.Notes.Add(string.Format(CultureInfo.InvariantCulture,
+                    "Joined {0} paired-edge elbow corner(s) so duct centrelines meet at the bend.", elbows));
+            }
+
+            // Seed levels first so tag-unpaired segments inherit the host level too.
+            ApplyLevels(doc, scan, config, outcome);
+            return outcome;
+        }
+
+        /// <summary>Finalize elevations, SourceIds, policies and layer stats for resolved geometry-first runs.</summary>
+        private static void FinishGeometryFirst(Document doc, ScanResult scan, FlowTraceConfig config, TraceOutcome outcome, FlowTrace.Core.Tags.TagMatchSummary summary)
+        {
+            ApplyLevels(doc, scan, config, outcome);
+            ApplyPolicies(doc, config, outcome);
+            foreach (CadSegment segment in outcome.Segments)
+            {
+                segment.SourceId = RunCleaner.BuildSourceId(segment);
+            }
+
+            outcome.Tags = summary;
+            outcome.Layers = SystemDetector.MergeLayerStats(scan.Layers, outcome.Segments);
+            outcome.Detected = CollectDetected(outcome.Layers);
+
+            foreach (string note in summary.Notes)
+            {
+                if (note.StartsWith("Skipped tag", StringComparison.OrdinalIgnoreCase)
+                    || note.StartsWith("Tag '", StringComparison.OrdinalIgnoreCase)
+                    || note.StartsWith("Propagated ", StringComparison.OrdinalIgnoreCase))
+                {
+                    outcome.Notes.Add(note);
+                }
+            }
+            if (outcome.Pairing != null && outcome.Pairing.PairedModeUsed)
+            {
+                outcome.Notes.Add(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Geometry scan: {0} paired duct edge(s) -> {1} centerline run(s), {2} single-line edge(s).",
+                    outcome.Pairing.PairedEdgeCount, outcome.Pairing.PairedEdgeCount / 2, outcome.Pairing.UnpairedEdgeCount));
+            }
+        }
+
+        /// <summary>
+        /// Tag-anchored workflow (default): read the drawing's tags first ("SAD 450 x 200",
+        /// "CHWP 400 dia", "CHWP Ø400") and draw only over the geometry each tag names - paired
+        /// edges whose gap matches a rectangular tag, the single pipe line (or the one edge of a
+        /// double-line pipe pair) a CHWP tag sits on - then grow those seeded runs along their own
+        /// elbows/continuations. Every candidate no tag (or tagged run) reaches is dropped, so
+        /// walls, grids and other background lines are never drawn as ducts/pipes. Falls back to
+        /// the geometry-first sweep + layer rules only when no readable tags exist at all.
+        /// </summary>
+        public static TraceOutcome RunTagAnchored(Document doc, ScanResult scan, FlowTraceConfig config, out FlowTrace.Core.Tags.TagMatchSummary tags)
+        {
+            if (scan == null)
+            {
+                throw new ArgumentNullException("scan");
+            }
+            if (config == null)
+            {
+                config = new FlowTraceConfig();
+                config.Normalize();
+            }
+
+            TraceOutcome outcome = BuildGeometryFirstCandidates(doc, scan, config);
+            if (outcome.EdgeCount == 0)
+            {
+                tags = new FlowTrace.Core.Tags.TagMatchSummary { TagAnchored = true };
+                outcome.Tags = tags;
+                return outcome;
+            }
+
+            FlowTrace.Core.Tags.TagMatchSummary summary = new FlowTrace.Core.Tags.TagMatchSummary { TagAnchored = true };
+            bool anchored = false;
+
+            if (config.Tags != null && config.Tags.Enabled)
+            {
+                FlowTrace.Core.Tags.LabelSourceResult source;
+                CadImportInfo import;
+                string error;
+                FlowTrace.Core.Tags.LabelSet labels = TagPipeline.ReadLabels(config, scan, out source, out import, out error);
+                if (!source.Found)
+                {
+                    summary.Notes.Add(source.Note);
+                    outcome.Notes.Add("Tag-anchored tracing found no readable DWG/DXF/CSV tag file, so it fell back to "
+                        + "geometry + layer rules. Link the DWG (or pick it in Size tags) so its 'SAD 450 x 200' / "
+                        + "'CHWP Ø400' tags can seed the runs directly.");
+                }
+                else if (error != null || labels == null)
+                {
+                    summary.SourceFile = source.Path;
+                    summary.Kind = source.Kind;
+                    summary.Notes.Add("Reading the tag file failed: " + (error ?? "empty result"));
+                    outcome.Notes.Add("Tag-anchored tracing could not read the tag file; falling back to geometry + layer rules.");
+                }
+                else
+                {
+                    if (import != null && string.IsNullOrEmpty(import.SourcePath))
+                    {
+                        summary.Notes.Add("The CAD is imported (not linked), so the drawing's own placement is unknown; "
+                            + "tag positions are placed as-is.");
+                    }
+
+                    FlowTrace.Core.Tags.TagAnchoredResult result = FlowTrace.Core.Tags.TagAnchoredTracer.Apply(
+                        outcome.Segments, labels, import, config);
+                    summary = result.Summary;
+                    summary.TagAnchored = true;
+                    summary.SourceFile = source.Path;
+                    summary.Kind = source.Kind;
+                    if (string.IsNullOrEmpty(summary.Units))
+                    {
+                        summary.Units = labels.Units;
+                    }
+                    if (!string.IsNullOrEmpty(source.Note))
+                    {
+                        summary.Notes.Insert(0, source.Note);
+                    }
+
+                    if (result.HasUsableTags)
+                    {
+                        anchored = true;
+                        SystemDetector.PropagateTagsAlongRuns(outcome.Segments, config, summary);
+
+                        HashSet<CadSegment> keptSet = new HashSet<CadSegment>();
+                        foreach (CadSegment segment in outcome.Segments)
+                        {
+                            if (segment != null && (result.Seeded.Contains(segment) || segment.HasFlag(SegmentFlags.TagPropagated)))
+                            {
+                                keptSet.Add(segment);
+                            }
+                        }
+                        int droppedPairs = 0;
+                        int droppedLines = 0;
+                        List<CadSegment> kept = new List<CadSegment>();
+                        foreach (CadSegment segment in outcome.Segments)
+                        {
+                            if (segment == null)
+                            {
+                                continue;
+                            }
+                            if (keptSet.Contains(segment))
+                            {
+                                kept.Add(segment);
+                            }
+                            else if (string.Equals(segment.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase))
+                            {
+                                droppedPairs++;
+                            }
+                            else
+                            {
+                                droppedLines++;
+                            }
+                        }
+                        summary.UntaggedPairsDropped = droppedPairs;
+                        summary.UntaggedLinesDropped = droppedLines;
+                        outcome.Segments = kept;
+
+                        outcome.Notes.Add(string.Format(CultureInfo.InvariantCulture,
+                            "Tag-anchored tracing: drew {0} directly tagged run(s) plus {1} propagated along the same runs; "
+                            + "skipped {2} untagged paired run(s) and {3} untagged line(s). Untagged walls, grids and "
+                            + "background lines are not drawn as ducts or pipes.",
+                            result.Seeded.Count, summary.Propagated, droppedPairs, droppedLines));
+                    }
+                    else
+                    {
+                        outcome.Notes.Add("Tag-anchored tracing found no usable duct/CHW tags in "
+                            + System.IO.Path.GetFileName(source.Path) + "; falling back to layer rules for this scan.");
+                    }
+                }
+            }
+            else
+            {
+                summary.Notes.Add("Size tags are disabled; tag-anchored tracing fell back to geometry + layer rules.");
+            }
+
+            if (!anchored)
+            {
+                SystemDetector.PropagateTagsAlongRuns(outcome.Segments, config, summary);
+                SystemDetector.ApplySecondaryLayerRules(outcome, new LayerMatcher(config), config, summary);
+            }
+
+            FinishGeometryFirst(doc, scan, config, outcome, summary);
+
+            if (outcome.Segments.Count == 0)
+            {
+                outcome.Notes.Add(anchored
+                    ? "Tags were read but none landed on matching duct/CHW geometry, so nothing was drawn over. "
+                        + "Check the tag alignment in Size tags (linked DWG placement is the reliable option)."
+                    : "No duct or CHW runs were confirmed by tags or secondary layer rules. "
+                        + "Check Size tags (make sure the .dwg file is readable) or open Layer mapping as a fallback.");
+            }
+
+            tags = summary;
+            return outcome;
         }
 
         /// <summary>
@@ -113,31 +343,15 @@ namespace FlowTrace.Core
                 config.Normalize();
             }
 
-            TraceOutcome outcome = new TraceOutcome();
-            LayerMatcher matcher = new LayerMatcher(config);
-
-            List<Edge> edges = CenterlineBuilder.BuildAllEdges(scan.Curves, matcher, config);
-            outcome.EdgeCount = edges.Count;
-
-            if (edges.Count == 0)
+            TraceOutcome outcome = BuildGeometryFirstCandidates(doc, scan, config);
+            if (outcome.EdgeCount == 0)
             {
-                outcome.Notes.Add("No usable CAD curves were found to detect duct or CHW pipe geometry.");
-                outcome.Layers = scan.Layers;
                 tags = new FlowTrace.Core.Tags.TagMatchSummary();
                 outcome.Tags = tags;
                 return outcome;
             }
-
-            PairOutcome pairing = CenterlineBuilder.PairGeometryFirst(edges, config);
-            outcome.Pairing = pairing;
-
-            CleanOutcome cleaned = RunCleaner.Clean(pairing.Runs, config, true);
-            outcome.Segments = cleaned.Segments;
-            outcome.Exclusions = cleaned.Exclusions;
-            outcome.Notes.AddRange(cleaned.Notes);
-
-            // Seed levels first so tag-unpaired segments inherit the host level too.
-            ApplyLevels(doc, scan, config, outcome);
+            PairOutcome pairing = outcome.Pairing;
+            LayerMatcher matcher = new LayerMatcher(config);
 
             FlowTrace.Core.Tags.TagMatchSummary summary = new FlowTrace.Core.Tags.TagMatchSummary();
             if (config.Tags != null && config.Tags.Enabled)
@@ -201,33 +415,7 @@ namespace FlowTrace.Core
             SystemDetector.ApplySecondaryLayerRules(outcome, matcher, config, summary);
 
             // Finalize elevations, SourceIds and policies for the resolved systems.
-            ApplyLevels(doc, scan, config, outcome);
-            ApplyPolicies(doc, config, outcome);
-            foreach (CadSegment segment in outcome.Segments)
-            {
-                segment.SourceId = RunCleaner.BuildSourceId(segment);
-            }
-
-            outcome.Tags = summary;
-            outcome.Layers = SystemDetector.MergeLayerStats(scan.Layers, outcome.Segments);
-            outcome.Detected = CollectDetected(outcome.Layers);
-
-            foreach (string note in summary.Notes)
-            {
-                if (note.StartsWith("Skipped tag", StringComparison.OrdinalIgnoreCase)
-                    || note.StartsWith("Tag '", StringComparison.OrdinalIgnoreCase)
-                    || note.StartsWith("Propagated ", StringComparison.OrdinalIgnoreCase))
-                {
-                    outcome.Notes.Add(note);
-                }
-            }
-            if (pairing.PairedModeUsed)
-            {
-                outcome.Notes.Add(string.Format(
-                    CultureInfo.InvariantCulture,
-                    "Geometry scan: {0} paired duct edge(s) -> {1} centerline run(s), {2} single-line edge(s).",
-                    pairing.PairedEdgeCount, pairing.PairedEdgeCount / 2, pairing.UnpairedEdgeCount));
-            }
+            FinishGeometryFirst(doc, scan, config, outcome, summary);
             if (outcome.Segments.Count == 0)
             {
                 outcome.Notes.Add("No duct or CHW runs were confirmed by tags or secondary layer rules. "
