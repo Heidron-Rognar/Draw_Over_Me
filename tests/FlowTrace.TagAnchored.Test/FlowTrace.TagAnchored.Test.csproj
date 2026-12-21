@@ -7,8 +7,7 @@
     a tagged SAD duct with an elbow, a CHWS/CHWR double-line pipe pair, plus wall pairs, a grid,
     a branch duct and door/room decoy labels that must NOT be drawn.
 
-    Run: dotnet run --project tests/FlowTrace.TagAnchored.Test -c Release
-    Exit code 0 = all checks passed.
+    Run with dotnet run against this project (-c Release). Exit code 0 = all checks passed.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
