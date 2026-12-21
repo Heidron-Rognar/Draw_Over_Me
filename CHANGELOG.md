@@ -5,6 +5,25 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
 ## Unreleased
 
 ### Added
+- **Tag-anchored tracing is now the default workflow (config schema v6, `detection.tagAnchored`).**
+  FlowTrace reads the drawing's tags first and draws only over the geometry each tag names, instead
+  of candidating every line in the drawing and attaching tags by proximity afterwards:
+  - Rectangular tags (`SAD 450 x 200`) seed only paired duct edges whose gap matches the tag;
+    CHWP/CHWS/CHWR tags seed the single pipe line they sit on — or, for a double-line CHW pair the
+    pairer merged into one fake duct, the one edge of that pair the tag is on, so supply and return
+    draw as two pipes instead of one centreline between them.
+  - Untagged lines (walls, grids, doors, untagged ducts) are no longer drawn as ducts/pipes; they
+    are counted in the preview notes. Placement (link transform / identity / bounds-fit) is chosen
+    by seed count, leader arrows outrank text proximity, ambiguous landings are refused, and the
+    fallback to the old geometry-first sweep happens only when no readable tags exist at all.
+  - Mitred paired-edge elbows are joined at the corner (`CenterlineBuilder.JoinPairedElbows`) so a
+    tag seeded on one leg propagates around the bend; propagation itself now follows only straight
+    continuations and ~90° elbows (no more hopping onto touching walls/grids at any angle), and a
+    system-only tag (`SAD` with no size beside it) can seed a run.
+  - The Mapping window **Workflow** dropdown gains **tags first (draw over tagged runs)** alongside
+    the existing geometry-first and layer-rules workflows; the preview reports `settings.tagAnchored`
+    and `tags.anchoredSeeds`. A Revit-free synthetic-drawing regression test
+    (`tests/FlowTrace.TagAnchored.Test`) runs in CI.
 - **Offline DWG + Leader companion engine (`DwgCompanionEngine`).**
   - `DwgLabelReader` now extracts all `MLEADER` arrowhead tip coordinates (`LeaderRoots` → `Lines` →
     `Points`, supporting multi-arrow multileaders), classic `LEADER` entities (also in
@@ -95,6 +114,17 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
   explicit layer rule always won and tag text could never correct it.
 
 ### Fixed
+- **Scan & Detect no longer traces every line as a duct or pipe.** The geometry-first sweep turned
+  wall double-lines into duct candidates and grid/door singles into pipe candidates, attached tags
+  to the nearest of them, and propagated along any touching run — so background geometry was drawn
+  over and two parallel CHW pipes collapsed into one centreline between them. Tag-anchored tracing
+  (above) seeds only tagged geometry, and tag propagation no longer crosses arbitrary-angle
+  touches, tee branches or crossings.
+- **A duct drawn as a double rectangle (outer + inner wall lines) now draws as one duct at its
+  tagged size.** Nearest-first pairing glued each outer edge to its neighbouring inner edge, so a
+  `RAD.600x400` duct was traced as two thin outlines instead of one exact-dimension duct.
+  Tag-anchored tracing now also re-pairs the raw edges at exactly the widths the tags name
+  (same layer only, concentric duplicates suppressed) and seeds the rebuilt centreline.
 - **An imported DWG now feeds tag detection anyway.** FlowTrace matches the import's file name in
   the project folder (falling back to the only DWG there) and reads size and system tags from that
   file, instead of reporting "No CAD link to read tags from".

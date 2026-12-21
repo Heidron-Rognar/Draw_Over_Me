@@ -98,6 +98,25 @@ closest and leaves the third unpaired — which then gets the `no mating edge` f
 Mode detection per layer: if at least 40 % of edges found a partner, the layer is treated as paired-edge;
 otherwise centre-line. `geometry.mode` forces either behaviour.
 
+### Tag-anchored tracing (default, schema v6)
+
+`TraceEngine.RunTagAnchored` inverts the order above. Candidates are still built the same way
+(`BuildAllEdges` + `PairGeometryFirst` + `RunCleaner`, plus `CenterlineBuilder.JoinPairedElbows`,
+which extends paired centrelines to a mitred elbow corner so the two legs actually meet), but they
+stay **internal** until a tag claims them. `TagAnchoredTracer` parses each label (combined split
+labels, system from tag text, size from `SizeParser`) and seeds only geometry of the shape the tag
+describes: rectangular tags → paired runs whose gap matches the tag width (height as a weaker
+tier); pipe tags → single lines, or the nearer edge of a double-line pair (two CHW pipes drawn
+250 mm apart pair into one fake duct — the CHWS tag seeds the supply edge, the CHWR tag the return
+edge, never the shared centreline). Placement (link transform / identity / bounds-fit) is chosen by
+which one seeds the most tags, leader-arrow tips outrank text proximity, and ambiguous landings are
+refused as in the proximity matcher. `SystemDetector.PropagateTagsAlongRuns` then grows each seed
+only straight or around a ~90° elbow at matching size (refusing tees' branches, crossings and
+architectural background), and the caller drops every candidate no seed reached. With
+`detection.tagAnchored = false` the previous geometry-first sweep (candidate everything, match
+tags by proximity, secondary layer rules) runs unchanged; with no readable tags at all,
+tag-anchored mode falls back to that sweep.
+
 ## 5. Cleaning (`Core/Geometry/RunCleaner.cs`)
 
 1. Closed outlines (risers, room boundaries, equipment) are **excluded**, with a reason.

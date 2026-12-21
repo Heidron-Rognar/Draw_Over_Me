@@ -67,6 +67,34 @@ run that no tag lands on is dropped again.
 * `detection.useTagText` (schema 4, default on) turns the system part off; `detection.enabled` is the
   master switch. See [docs/MAPPING.md](MAPPING.md).
 
+## Tag-anchored tracing (the default): tags first, geometry second
+
+With `detection.tagAnchored = true` (the default since schema v6) FlowTrace no longer candidates
+every line in the drawing and then hunts for tags nearby. It reads the tags **first**, parses each
+one into a system + size, and draws over only the geometry that tag names:
+
+| Tag text | Geometry it seeds |
+| --- | --- |
+| `SAD 450 x 200`, `RAD 600x400`, bare `450x200` | paired duct edges whose measured gap matches the tag **width** (height counts only as a weaker match). The tag may sit inside the duct, beside it (≤ `maxDistanceMm` from an edge), or on a leader-arrow tip. |
+| `CHWP 400 dia`, `CHWP Ø400`, `DN150 CHWS`, `CHWR Ø200` | the single pipe line nearest the tag/arrow — or, when supply and return were drawn as a double line and the pairer merged them into one fake duct, **the one edge of that pair the tag sits on**, so CHWS and CHWR draw as two pipes on their own lines instead of one centreline between them. |
+| `Ø400` / `400 dia` (no system word) | a single line (pipe or round duct), or a paired run whose gap matches the diameter (round duct). Layer name breaks the tie when it can. |
+| `SAD` / `CHWP` with no size nearby | the matching paired duct / single pipe line, with the size the geometry gives (flagged `size unknown` where a dimension is still missing). |
+| `DOOR 900x2100`, `ROOM 101`, wall/beam/grid labels | nothing. Non-HVAC labels are ignored before any geometry is considered. |
+
+Seeded runs then grow only along **their own** run — straight continuations and ~90° elbows of
+matching width/diameter (mitred paired-edge elbows are joined at the corner first, so a tag on one
+leg reaches around the bend). Branches at tees and perpendicular crossings do not inherit the tag:
+a branch needs its own tag, because its size is usually different. Everything no tag reaches —
+walls, grids, doors, untagged ducts — is counted in the preview notes
+(`untaggedPairsDropped` / `untaggedLinesDropped`) and **not drawn**.
+
+Fall-backs, in order: if the tag file cannot be read at all, or contains no usable duct/CHW tags,
+tag-anchored tracing falls back to the older geometry-first sweep plus layer rules (the old
+behaviour, selectable any time as **Workflow → geometry + tags first**). If tags were read but none
+land on matching geometry, nothing is drawn over and the notes say which tags missed — fix the
+placement in **Size tags** (a linked DWG's own transform is the reliable option) instead of
+silently tracing background lines.
+
 ## Placement
 
 Tag coordinates are raw drawing coordinates; the traced runs are in project coordinates. Three ways to

@@ -567,8 +567,11 @@ namespace FlowTrace.Core.Cad
                     locked[i] = true;
                     continue;
                 }
+                // A system-only tag (e.g. bare "SAD" next to a paired duct whose width is measured
+                // from the edges) is still a seed: propagation carries the system, and the size it
+                // has. Requiring HasSize here silently dropped those runs.
                 bool tagged = (seg.HasFlag(SegmentFlags.SystemFromTag) || seg.SizeSource == SizeSources.Tag)
-                    && TraceSystems.IsTraceable(seg.System) && seg.HasSize;
+                    && TraceSystems.IsTraceable(seg.System);
                 if (tagged)
                 {
                     locked[i] = true;
@@ -722,6 +725,11 @@ namespace FlowTrace.Core.Cad
                 : GeometryMath.Direction(nb.End, nb.Start);
             double angle = GeometryMath.AngleDeg(srcAway, nbAway);
             bool collinear = Math.Abs(180.0 - angle) <= collinearDeg;
+            // A duct/pipe run continues straight or bends at an elbow (~90°). Anything else at a
+            // shared endpoint is a wall, grid line or crossing background touching the run - the
+            // old rules hopped onto those at degree-2/3 nodes, which is how one duct tag ended up
+            // tracing half the background plan.
+            bool elbow = Math.Abs(angle - 90.0) <= 12.0;
 
             if (string.Equals(src.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase))
             {
@@ -751,7 +759,9 @@ namespace FlowTrace.Core.Cad
                 {
                     return false;
                 }
-                return degree <= 4;
+                // Straight-through or an elbow, and not a four-way crossing: a same-width branch
+                // at a tee is the same main run; a crossing of two ducts is not a continuation.
+                return (collinear || elbow) && degree <= 3;
             }
 
             // Single-line run (pipe or schematic duct): be strict so we never bleed into walls/grids
@@ -760,14 +770,10 @@ namespace FlowTrace.Core.Cad
             {
                 return true;
             }
-            if (degree == 2)
-            {
-                return true;
-            }
-            bool sameNonZeroLayer = !string.IsNullOrWhiteSpace(src.Layer)
-                && !string.Equals(src.Layer, "0", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(src.Layer, nb.Layer, StringComparison.OrdinalIgnoreCase);
-            return sameNonZeroLayer && degree <= 3;
+            // A bend at an unbranched node (degree 2) is the same pipe turning a corner. At a
+            // branched node (degree >= 3) only the straight-through run continues the tagged
+            // pipe - the branch needs its own tag, because its size may be different.
+            return elbow && degree == 2;
         }
 
         private static bool SameNominalSize(CadSegment a, CadSegment b)

@@ -185,6 +185,9 @@ namespace FlowTrace.Core.Model
 
         /// <summary>True when geometry + tags ran first and layer rules were secondary (schema v5).</summary>
         public bool GeometryFirst { get; set; } = true;
+
+        /// <summary>True when tags seeded the runs and only tagged geometry was drawn over (schema v6).</summary>
+        public bool TagAnchored { get; set; }
     }
 
     /// <summary>How the drawing's size tags were read and placed. Shown on the review page.</summary>
@@ -249,6 +252,12 @@ namespace FlowTrace.Core.Model
 
         /// <summary>Candidate runs (layer with no rule) left out because their tag did not name a system.</summary>
         public int DroppedCandidates { get; set; }
+
+        /// <summary>True in tag-anchored mode: runs were seeded from drawing tags and untagged lines were not drawn.</summary>
+        public bool TagAnchored { get; set; }
+
+        /// <summary>Tag-anchored mode: runs drawn over directly from their tags, before propagation along the run.</summary>
+        public int AnchoredSeeds { get; set; }
 
         /// <summary>Layers whose system was detected (name guess or a tag naming a system).</summary>
         public List<PreviewLayerSummary> DetectedLayers { get; set; } = new List<PreviewLayerSummary>();

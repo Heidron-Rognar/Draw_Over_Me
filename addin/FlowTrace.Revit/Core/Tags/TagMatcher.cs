@@ -72,6 +72,12 @@ namespace FlowTrace.Core.Tags
         /// <summary>Runs boosted by two-pass in-drawing style calibration.</summary>
         public int StyleCalibrationHits { get; set; }
 
+        /// <summary>True when runs were seeded tag-first (TagAnchoredTracer): only tagged geometry is drawn.</summary>
+        public bool TagAnchored { get; set; }
+
+        /// <summary>Directly tagged seed runs in tag-anchored mode (before propagation along the run).</summary>
+        public int AnchoredSeeds { get; set; }
+
         public List<string> Notes { get; set; } = new List<string>();
 
         public bool HasSource
@@ -142,6 +148,12 @@ namespace FlowTrace.Core.Tags
                 summary += string.Format(CultureInfo.InvariantCulture,
                     " Skipped {0} untagged pair(s) and {1} untagged line(s).",
                     UntaggedPairsDropped, UntaggedLinesDropped);
+            }
+            if (TagAnchored)
+            {
+                summary += string.Format(CultureInfo.InvariantCulture,
+                    " Tag-anchored: {0} run(s) drawn over directly from their tags, every other line in the drawing left alone.",
+                    AnchoredSeeds);
             }
             return summary;
         }
@@ -869,7 +881,8 @@ namespace FlowTrace.Core.Tags
             }
         }
 
-        private static List<LabelItem> CombineSplitLabels(IList<LabelItem> items)
+        /// <summary>Shared with TagAnchoredTracer so split labels ("SAD" next to "450x200") combine the same way in both modes.</summary>
+        internal static List<LabelItem> CombineSplitLabels(IList<LabelItem> items)
         {
             if (items == null || items.Count < 2)
             {

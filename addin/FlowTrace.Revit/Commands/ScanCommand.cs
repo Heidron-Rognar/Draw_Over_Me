@@ -14,8 +14,8 @@ using FlowTrace.Ui;
 namespace FlowTrace.Commands
 {
     /// <summary>
-    /// Step 1: detect the imported / linked DWG, find duct-like and CHWP-like geometry across all
-    /// layers, read the drawing's tags (e.g. "SAD 450 x 200", "CHWP 400 dia" / "CHWP Ø400"), and
+    /// Step 1: detect the imported / linked DWG, read the drawing's tags (e.g. "SAD 450 x 200",
+    /// "CHWP 400 dia" / "CHWP Ø400"), draw over only the duct/CHWP geometry those tags name, and
     /// offer to draw them straight away. Layer mapping stays available as a secondary fallback.
     /// Command is Manual because "Draw ducts &amp; pipes" chains into BuildCommand.RunBuild.
     /// </summary>
@@ -171,6 +171,12 @@ namespace FlowTrace.Commands
                 {
                     content.AppendLine(string.Format(CultureInfo.InvariantCulture,
                         "Propagated to {0} connected run(s).", preview.Tags.Propagated));
+                }
+                if (preview.Settings.TagAnchored)
+                {
+                    content.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "Tag-anchored: {0} run(s) seeded directly from drawing tags; untagged lines (walls, grids) were not drawn.",
+                        preview.Tags.AnchoredSeeds));
                 }
             }
             else

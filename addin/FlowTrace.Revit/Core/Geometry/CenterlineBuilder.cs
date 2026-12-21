@@ -405,6 +405,178 @@ namespace FlowTrace.Core.Geometry
         }
 
         /// <summary>
+        /// Joins paired-edge duct centrelines at mitred elbows. Two edges trimmed to the overlap
+        /// interval produce centrelines that stop short of the corner - the horizontal centreline
+        /// ends at the inner edge, the vertical one starts at the outer edge - so they never share
+        /// an endpoint and a tag seeded on one leg cannot propagate around the bend. Where the two
+        /// centreline extensions intersect within a duct width or so of both endpoints (a real
+        /// elbow corner, not a distant crossing), both endpoints are extended to that corner point.
+        /// Returns how many elbows were joined.
+        /// </summary>
+        public static int JoinPairedElbows(IList<CadSegment> segments, FlowTraceConfig config)
+        {
+            if (segments == null || segments.Count < 2)
+            {
+                return 0;
+            }
+            List<CadSegment> paired = new List<CadSegment>();
+            double maxWidthMm = 0;
+            foreach (CadSegment seg in segments)
+            {
+                if (seg != null
+                    && string.Equals(seg.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase)
+                    && seg.WidthMm.HasValue && seg.WidthMm.Value > 0)
+                {
+                    paired.Add(seg);
+                    maxWidthMm = Math.Max(maxWidthMm, seg.WidthMm.Value);
+                }
+            }
+            if (paired.Count < 2 || maxWidthMm <= 0)
+            {
+                return 0;
+            }
+
+            double snapMm = config != null && config.Tolerances != null ? config.Tolerances.SnapToleranceMm : 25;
+            // A corner can be at most ~1.5 widths beyond either centreline end, and two such
+            // ends can be up to twice that far apart, so bucket endpoints on that spacing.
+            double cellFeet = Math.Max(0.5, TracePoint.MmToFeet(Math.Max(500.0, maxWidthMm * 3.0)));
+            Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>();
+            for (int i = 0; i < paired.Count; i++)
+            {
+                AddElbowEndpoint(paired[i].Start, i, grid, cellFeet);
+                AddElbowEndpoint(paired[i].End, i, grid, cellFeet);
+            }
+
+            HashSet<long> tried = new HashSet<long>();
+            int joined = 0;
+            for (int i = 0; i < paired.Count; i++)
+            {
+                TracePoint[] ends = { paired[i].Start, paired[i].End };
+                foreach (TracePoint end in ends)
+                {
+                    long cx = (long)Math.Floor(end.X / cellFeet);
+                    long cy = (long)Math.Floor(end.Y / cellFeet);
+                    for (long dx = -1; dx <= 1; dx++)
+                    {
+                        for (long dy = -1; dy <= 1; dy++)
+                        {
+                            List<int> bucket;
+                            if (!grid.TryGetValue(ElbowCellKey(cx + dx, cy + dy), out bucket))
+                            {
+                                continue;
+                            }
+                            foreach (int j in bucket)
+                            {
+                                if (j <= i)
+                                {
+                                    continue;
+                                }
+                                long pairKey = ((long)i << 32) | (uint)j;
+                                if (!tried.Add(pairKey))
+                                {
+                                    continue;
+                                }
+                                if (TryJoinElbow(paired[i], paired[j], snapMm))
+                                {
+                                    joined++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return joined;
+        }
+
+        private static void AddElbowEndpoint(TracePoint point, int index, Dictionary<long, List<int>> grid, double cellFeet)
+        {
+            long key = ElbowCellKey((long)Math.Floor(point.X / cellFeet), (long)Math.Floor(point.Y / cellFeet));
+            List<int> bucket;
+            if (!grid.TryGetValue(key, out bucket))
+            {
+                bucket = new List<int>();
+                grid.Add(key, bucket);
+            }
+            bucket.Add(index);
+        }
+
+        private static long ElbowCellKey(long cx, long cy)
+        {
+            return (cx * 73856093L) ^ (cy * 19349663L);
+        }
+
+        private static bool TryJoinElbow(CadSegment a, CadSegment b, double snapMm)
+        {
+            if (!a.WidthMm.HasValue || !b.WidthMm.HasValue)
+            {
+                return false;
+            }
+            double wA = a.WidthMm.Value;
+            double wB = b.WidthMm.Value;
+            double maxW = Math.Max(wA, wB);
+            if (Math.Abs(wA - wB) > Math.Max(60.0, maxW * 0.35))
+            {
+                return false;
+            }
+            TracePoint dirA = GeometryMath.Direction(a.Start, a.End);
+            TracePoint dirB = GeometryMath.Direction(b.Start, b.End);
+            if ((dirA.X == 0 && dirA.Y == 0) || (dirB.X == 0 && dirB.Y == 0))
+            {
+                return false;
+            }
+            if (GeometryMath.AngleBetweenLinesDeg(dirA, dirB) < 55.0)
+            {
+                return false;
+            }
+
+            double det = -dirA.X * dirB.Y + dirB.X * dirA.Y;
+            if (Math.Abs(det) < 1e-9)
+            {
+                return false;
+            }
+            double rx = b.Start.X - a.Start.X;
+            double ry = b.Start.Y - a.Start.Y;
+            double t = (-rx * dirB.Y + dirB.X * ry) / det;
+            TracePoint corner = a.Start + dirA * t;
+
+            double tolMm = maxW * 1.5;
+            double aStartDist = corner.DistanceMm2D(a.Start);
+            double aEndDist = corner.DistanceMm2D(a.End);
+            double bStartDist = corner.DistanceMm2D(b.Start);
+            double bEndDist = corner.DistanceMm2D(b.End);
+            double aNear = Math.Min(aStartDist, aEndDist);
+            double bNear = Math.Min(bStartDist, bEndDist);
+            if (aNear > tolMm || bNear > tolMm)
+            {
+                return false;
+            }
+            if (aNear <= snapMm && bNear <= snapMm)
+            {
+                // Already sharing the corner (within snap tolerance): nothing to extend.
+                return false;
+            }
+
+            if (aEndDist <= aStartDist)
+            {
+                // Move only when extending, never pull a long leg back to a mid-run crossing.
+                if (aNear > snapMm) a.End = corner;
+            }
+            else if (aNear > snapMm)
+            {
+                a.Start = corner;
+            }
+            if (bEndDist <= bStartDist)
+            {
+                if (bNear > snapMm) b.End = corner;
+            }
+            else if (bNear > snapMm)
+            {
+                b.Start = corner;
+            }
+            return true;
+        }
+
+        /// <summary>
         /// Recognizes a closed 4-sided rectangle shaped like a straight duct section (long side >=
         /// max(minRun, 2 x short side), short side within duct width bounds) and emits its two long
         /// edges so pairing turns it into a duct centerline. Columns, risers and rooms stay excluded.
