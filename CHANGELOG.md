@@ -120,6 +120,11 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
   over and two parallel CHW pipes collapsed into one centreline between them. Tag-anchored tracing
   (above) seeds only tagged geometry, and tag propagation no longer crosses arbitrary-angle
   touches, tee branches or crossings.
+- **A duct drawn as a double rectangle (outer + inner wall lines) now draws as one duct at its
+  tagged size.** Nearest-first pairing glued each outer edge to its neighbouring inner edge, so a
+  `RAD.600x400` duct was traced as two thin outlines instead of one exact-dimension duct.
+  Tag-anchored tracing now also re-pairs the raw edges at exactly the widths the tags name
+  (same layer only, concentric duplicates suppressed) and seeds the rebuilt centreline.
 - **An imported DWG now feeds tag detection anyway.** FlowTrace matches the import's file name in
   the project folder (falling back to the only DWG there) and reads size and system tags from that
   file, instead of reporting "No CAD link to read tags from".

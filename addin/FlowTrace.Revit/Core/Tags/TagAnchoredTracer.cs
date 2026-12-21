@@ -1246,6 +1246,17 @@ namespace FlowTrace.Core.Tags
                 return false;
             }
 
+            // Both walls of one drawn duct live on one layer. A cross-layer "pair" glues
+            // unrelated geometry together (a duct edge to a nearby wall line that happens to sit
+            // a tagged width away) and builds a fake centreline between two different structures.
+            string layerA = (e1.Layer ?? "").Trim();
+            string layerB = (e2.Layer ?? "").Trim();
+            if (layerA.Length > 0 && layerB.Length > 0
+                && !string.Equals(layerA, layerB, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
             double dA = GeometryMath.SignedDistance(e1.A, dirA, e2.A);
             double dB = GeometryMath.SignedDistance(e1.A, dirA, e2.B);
             double signedAvg = (dA + dB) * 0.5;
