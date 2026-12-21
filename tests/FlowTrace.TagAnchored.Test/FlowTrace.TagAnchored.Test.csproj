@@ -29,6 +29,7 @@
     <Compile Include="../../addin/FlowTrace.Revit/Core/Model/CadTransform.cs" Link="Core/CadTransform.cs" />
     <Compile Include="../../addin/FlowTrace.Revit/Core/Model/PreviewModel.cs" Link="Core/PreviewModel.cs" />
     <Compile Include="../../addin/FlowTrace.Revit/Core/Model/TraceExclusion.cs" Link="Core/TraceExclusion.cs" />
+    <Compile Include="../../addin/FlowTrace.Revit/Core/Model/TraceOutcome.cs" Link="Core/TraceOutcome.cs" />
     <Compile Include="../../addin/FlowTrace.Revit/Core/Geometry/GeometryMath.cs" Link="Core/GeometryMath.cs" />
     <Compile Include="../../addin/FlowTrace.Revit/Core/Geometry/CenterlineBuilder.cs" Link="Core/CenterlineBuilder.cs" />
     <Compile Include="../../addin/FlowTrace.Revit/Core/Geometry/RunCleaner.cs" Link="Core/RunCleaner.cs" />

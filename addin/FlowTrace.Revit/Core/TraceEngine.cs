@@ -12,56 +12,6 @@ using Edge = FlowTrace.Core.Geometry.Edge;
 
 namespace FlowTrace.Core
 {
-    public sealed class TraceOutcome
-    {
-        public List<CadSegment> Segments { get; set; } = new List<CadSegment>();
-        public List<TraceExclusion> Exclusions { get; set; } = new List<TraceExclusion>();
-        public List<string> Notes { get; set; } = new List<string>();
-        public List<LayerStat> Layers { get; set; } = new List<LayerStat>();
-        public PairOutcome Pairing { get; set; } = new PairOutcome();
-        public string LevelName { get; set; }
-
-        /// <summary>Result of the size-tag pass, when tags are enabled.</summary>
-        public FlowTrace.Core.Tags.TagMatchSummary Tags { get; set; }
-
-        /// <summary>Layers traced by guessing their system from the name or from a tag's text.</summary>
-        public List<LayerStat> Detected { get; set; } = new List<LayerStat>();
-        public double LevelElevationMm { get; set; }
-        public int EdgeCount { get; set; }
-
-        public int SegmentsWithSize
-        {
-            get
-            {
-                int count = 0;
-                foreach (CadSegment segment in Segments)
-                {
-                    if (segment.HasSize)
-                    {
-                        count++;
-                    }
-                }
-                return count;
-            }
-        }
-
-        public int FlaggedCount
-        {
-            get
-            {
-                int count = 0;
-                foreach (CadSegment segment in Segments)
-                {
-                    if (segment.Flags != null && segment.Flags.Count > 0)
-                    {
-                        count++;
-                    }
-                }
-                return count;
-            }
-        }
-    }
-
     /// <summary>
     /// CAD curves -> reviewable, buildable runs. Pure computation: reads the document, writes nothing.
     /// </summary>
