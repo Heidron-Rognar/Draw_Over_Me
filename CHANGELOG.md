@@ -40,6 +40,18 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
       weights via capped L2-regularized online logistic updates, deduplicates re-applied decisions,
       and runs a two-pass in-drawing style calibration from arrow-pinned / tag-confirmed runs.
       Includes a **Reset memory** button in `TagForm`.
+  - **Duct-centerline pairing hardening (eliminates border-only duct tracing).**
+    - `CenterlineBuilder.BuildAllEdges` rescues closed multi-vertex duct polylines (L-bends, tees,
+      offsets, collared sections) whose opposite parallel sides match duct width bounds.
+    - `CenterlineBuilder.PairGeometryFirst` now collapses symmetric 4-line insulated/double-lined
+      duct shells into one core duct centerline (consuming the outer border strips) and performs
+      multi-pass residual interval pairing so a long wall split on the opposite side by branches or
+      diffusers pairs across its full length instead of leaving unpaired border lines.
+    - Leftover unpaired single lines hugging `±halfWidth` of a paired duct on the same layer are
+      flagged `NoMatingEdge` (`Confidence = 0.25`), `SystemDetector.ApplySecondaryLayerRules` skips
+      them and stops layer rules/guesses from assigning duct systems to leftover single lines on
+      paired duct layers, and `TagMatcher.UnpairForPipeTags` never shatters a paired duct that has
+      a nearby rectangular duct tag (`SAD`/`RAD`/`EAD`).
   - **Architectural / non-HVAC exclusion hardening.**
     - `CenterlineBuilder.BuildAllEdges` skips unmistakably non-HVAC architectural/structural/
       annotation layers (`A-WALL*`, `A-DOOR*`, `A-FURN*`, `S-GRID*`, `S-COL*`, `S-BEAM*`,

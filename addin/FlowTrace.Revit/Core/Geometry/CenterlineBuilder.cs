@@ -218,6 +218,10 @@ namespace FlowTrace.Core.Geometry
                 {
                     continue;
                 }
+                if (closed && TryAddClosedDuctPolylineEdges(curve, i, match.FixedSize, tol, edges))
+                {
+                    continue;
+                }
 
                 for (int p = 0; p + 1 < curve.Points.Count; p++)
                 {
@@ -487,9 +491,109 @@ namespace FlowTrace.Core.Geometry
         }
 
         /// <summary>
-        /// Geometry-first pairing across ALL layers together. Unlike layer-first Pair(), unpaired
-        /// lines are NOT penalized as broken ducts ("no mating edge") because CHW pipes and round
-        /// ducts are normally drawn as single straight lines on the same layer as paired ducts.
+        /// Rescues closed multi-vertex duct polylines (L-bends, offsets, tees, sections with taps
+        /// or end-caps) that are not simple 4-vertex rectangles. Only triggers when at least one
+        /// opposite parallel pair matches duct width bounds (MinPairWidthMm..MaxPairWidthMm) and
+        /// has elongated length, so small square columns/risers and wide room boundaries stay closed.
+        /// </summary>
+        private static bool TryAddClosedDuctPolylineEdges(
+            CadCurve curve,
+            int curveIndex,
+            string fixedSize,
+            ToleranceOptions tol,
+            List<Edge> output)
+        {
+            if (curve.Points == null || curve.Points.Count < 6)
+            {
+                return false;
+            }
+            List<Edge> loopEdges = new List<Edge>();
+            for (int p = 0; p + 1 < curve.Points.Count; p++)
+            {
+                TracePoint a = curve.Points[p];
+                TracePoint b = curve.Points[p + 1];
+                if (GeometryMath.LengthMm2D(a, b) < 50.0)
+                {
+                    continue;
+                }
+                loopEdges.Add(new Edge
+                {
+                    A = a,
+                    B = b,
+                    Layer = curve.Layer,
+                    System = TraceSystem.Unknown,
+                    CurveIndex = curveIndex,
+                    ClosedLoop = false,
+                    FixedSize = fixedSize
+                });
+            }
+            if (loopEdges.Count < 4)
+            {
+                return false;
+            }
+
+            double parTol = Math.Max(tol.ParallelAngleDeg, 3.0);
+            bool hasDuctPair = false;
+            for (int i = 0; i < loopEdges.Count && !hasDuctPair; i++)
+            {
+                Edge a = loopEdges[i];
+                double lenA = a.LengthFeet;
+                double lenAMm = lenA * TracePoint.MmPerFoot;
+                if (lenAMm < tol.MinSegmentLengthMm)
+                {
+                    continue;
+                }
+                TracePoint dirA = a.Direction;
+                for (int j = i + 1; j < loopEdges.Count; j++)
+                {
+                    Edge b = loopEdges[j];
+                    double lenB = b.LengthFeet;
+                    double minLen = Math.Min(lenA, lenB);
+                    if (minLen <= 0 || minLen * TracePoint.MmPerFoot < tol.MinSegmentLengthMm)
+                    {
+                        continue;
+                    }
+                    if (GeometryMath.AngleBetweenLinesDeg(dirA, b.Direction) > parTol)
+                    {
+                        continue;
+                    }
+                    double dA = GeometryMath.SignedDistance(a.A, dirA, b.A);
+                    double dB = GeometryMath.SignedDistance(a.A, dirA, b.B);
+                    double distMm = Math.Abs(dA) * TracePoint.MmPerFoot;
+                    if (distMm < tol.MinPairWidthMm || distMm > tol.MaxPairWidthMm)
+                    {
+                        continue;
+                    }
+                    double skewMm = Math.Abs(Math.Abs(dA) - Math.Abs(dB)) * TracePoint.MmPerFoot;
+                    if (skewMm > Math.Max(50.0, minLen * TracePoint.MmPerFoot * 0.10))
+                    {
+                        continue;
+                    }
+                    double overlapRatio = GeometryMath.Overlap(a.A, a.B, b.A, b.B, dirA) / minLen;
+                    double maxLenMm = Math.Max(lenAMm, lenB * TracePoint.MmPerFoot);
+                    if (overlapRatio >= 0.45 && maxLenMm >= Math.Max(tol.MinSegmentLengthMm, distMm * 1.4))
+                    {
+                        hasDuctPair = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasDuctPair)
+            {
+                return false;
+            }
+            output.AddRange(loopEdges);
+            return true;
+        }
+
+        /// <summary>
+        /// Geometry-first pairing across ALL layers together. Handles:
+        ///  1. Symmetric 4-line insulated/double-lined ducts (collapses outer borders into one core run).
+        ///  2. Multi-segment residual pairing (when one duct wall is a single long line and the other
+        ///     wall is split at tees/diffusers/dampers, unpaired tails keep pairing instead of becoming borders).
+        ///  3. Border-shadow suppression (flags leftover parallel edges sitting on +/-halfWidth of a
+        ///     paired duct run with NoMatingEdge so they are never drawn as thin edge ducts).
         /// </summary>
         public static PairOutcome PairGeometryFirst(List<Edge> edges, FlowTraceConfig config)
         {
@@ -502,72 +606,471 @@ namespace FlowTrace.Core.Geometry
             ToleranceOptions tol = (config == null ? null : config.Tolerances) ?? new ToleranceOptions();
             string mode = (config == null || config.Geometry == null ? "auto" : (config.Geometry.Mode ?? "auto")).Trim().ToLowerInvariant();
 
-            List<int> partner = new List<int>(edges.Count);
-            for (int i = 0; i < edges.Count; i++)
+            if (mode == "centerline")
             {
-                partner.Add(-1);
-            }
-
-            int pairedCount = 0;
-            if (mode != "centerline")
-            {
-                pairedCount = AssignPartners(edges, tol, partner);
-            }
-
-            if (pairedCount > 0)
-            {
-                outcome.PairedModeUsed = true;
+                List<RawRun> singleRuns = new List<RawRun>(edges.Count);
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    RawRun single = CreateGeometrySingleRun(edges[i]);
+                    singleRuns.Add(single);
+                }
+                outcome.Runs = singleRuns;
+                outcome.UnpairedEdgeCount = edges.Count;
+                return outcome;
             }
 
             List<RawRun> runs = new List<RawRun>();
-            HashSet<int> used = new HashSet<int>();
-            int totalPaired = 0;
-            int totalUnpaired = 0;
+            int totalPaired;
+            List<Edge> leftoverSingles = PairWithResiduals(edges, tol, config, runs, out totalPaired);
 
-            for (int i = 0; i < edges.Count; i++)
+            if (totalPaired > 0)
             {
-                if (used.Contains(i))
-                {
-                    continue;
-                }
-                int j = partner[i];
-                if (j >= 0 && !used.Contains(j))
-                {
-                    RawRun centre = CreatePairedRun(edges[i], edges[j], config, false);
-                    if (centre != null)
-                    {
-                        runs.Add(centre);
-                        used.Add(i);
-                        used.Add(j);
-                        totalPaired += 2;
-                        continue;
-                    }
-                }
+                outcome.PairedModeUsed = true;
+                MarkOrphanDuctBorders(runs, leftoverSingles, tol);
+            }
 
-                // Single line: legitimate pipe / round duct / single-line duct candidate.
-                RawRun single = new RawRun
-                {
-                    A = edges[i].A,
-                    B = edges[i].B,
-                    Layer = edges[i].Layer,
-                    System = TraceSystem.Unknown,
-                    Origin = "centre-line",
-                    Confidence = 0.85
-                };
-                if (edges[i].ClosedLoop)
-                {
-                    single.AddFlag("closed outline");
-                }
-                CopyEdgeFlags(single, edges[i]);
-                runs.Add(single);
-                used.Add(i);
-                totalUnpaired++;
+            foreach (Edge edge in leftoverSingles)
+            {
+                runs.Add(CreateGeometrySingleRun(edge));
             }
 
             outcome.Runs = runs;
             outcome.PairedEdgeCount = totalPaired;
-            outcome.UnpairedEdgeCount = totalUnpaired;
+            outcome.UnpairedEdgeCount = leftoverSingles.Count;
             return outcome;
+        }
+
+        private static RawRun CreateGeometrySingleRun(Edge edge)
+        {
+            RawRun single = new RawRun
+            {
+                A = edge.A,
+                B = edge.B,
+                Layer = edge.Layer,
+                System = TraceSystem.Unknown,
+                Origin = "centre-line",
+                Confidence = edge.Flags != null && edge.Flags.Contains(SegmentFlags.NoMatingEdge) ? 0.25 : 0.85
+            };
+            if (edge.ClosedLoop)
+            {
+                single.AddFlag("closed outline");
+            }
+            CopyEdgeFlags(single, edge);
+            return single;
+        }
+
+        private static List<Edge> PairWithResiduals(
+            List<Edge> initialEdges,
+            ToleranceOptions tol,
+            FlowTraceConfig config,
+            List<RawRun> runs,
+            out int totalPaired)
+        {
+            const int MaxSplitPasses = 4;
+            const int MaxWorkingEdges = 40000;
+            double minResidualMm = Math.Max(80.0, tol.MinSegmentLengthMm * 0.5);
+
+            List<Edge> working = new List<Edge>(initialEdges);
+            totalPaired = 0;
+            bool collapsedShells = false;
+
+            for (int pass = 0; pass < MaxSplitPasses && working.Count >= 2; pass++)
+            {
+                List<Candidate> candidates = CollectParallelCandidates(working, tol);
+                if (candidates.Count == 0)
+                {
+                    break;
+                }
+
+                HashSet<int> consumed = new HashSet<int>();
+                List<Edge> nextResiduals = new List<Edge>();
+                int pairedThisPass = 0;
+
+                // Pass 0 only: collapse 4-edge symmetric insulated/double-lined duct shells first
+                // so two thin outer border strips never beat the real duct core width.
+                if (!collapsedShells)
+                {
+                    collapsedShells = true;
+                    pairedThisPass += CollapseInsulatedDuctShells(working, candidates, tol, config, minResidualMm, consumed, runs, nextResiduals);
+                }
+
+                foreach (Candidate candidate in candidates)
+                {
+                    if (consumed.Contains(candidate.I) || consumed.Contains(candidate.J))
+                    {
+                        continue;
+                    }
+                    Edge a = working[candidate.I];
+                    Edge b = working[candidate.J];
+                    RawRun centre = CreatePairedRun(a, b, config, false);
+                    if (centre == null)
+                    {
+                        continue;
+                    }
+
+                    // Keep the exact trimmed sub-segment endpoints in SourceEdges so UnpairForPipeTags
+                    // never re-emits duplicate full walls after a residual split.
+                    TrimSourceEdges(centre, a, b);
+                    runs.Add(centre);
+                    consumed.Add(candidate.I);
+                    consumed.Add(candidate.J);
+                    pairedThisPass += 2;
+
+                    if (working.Count + nextResiduals.Count < MaxWorkingEdges)
+                    {
+                        CollectResidualTails(a, b, minResidualMm, nextResiduals);
+                        CollectResidualTails(b, a, minResidualMm, nextResiduals);
+                    }
+                }
+
+                if (pairedThisPass == 0)
+                {
+                    break;
+                }
+                totalPaired += pairedThisPass;
+
+                if (nextResiduals.Count == 0)
+                {
+                    List<Edge> remaining = new List<Edge>(working.Count - consumed.Count);
+                    for (int i = 0; i < working.Count; i++)
+                    {
+                        if (!consumed.Contains(i))
+                        {
+                            remaining.Add(working[i]);
+                        }
+                    }
+                    return remaining;
+                }
+
+                List<Edge> nextWorking = new List<Edge>(working.Count - consumed.Count + nextResiduals.Count);
+                for (int i = 0; i < working.Count; i++)
+                {
+                    if (!consumed.Contains(i))
+                    {
+                        nextWorking.Add(working[i]);
+                    }
+                }
+                nextWorking.AddRange(nextResiduals);
+                working = nextWorking;
+            }
+
+            return working;
+        }
+
+        /// <summary>
+        /// Detects symmetric 4-edge stacks [outerL, innerL, innerR, outerR] representing insulated
+        /// or double-lined rectangular ducts, pairs innerL with innerR as the real core duct, and
+        /// consumes outerL and outerR so thin double-drawn borders are never emitted as separate ducts.
+        /// </summary>
+        private static int CollapseInsulatedDuctShells(
+            List<Edge> edges,
+            List<Candidate> candidates,
+            ToleranceOptions tol,
+            FlowTraceConfig config,
+            double minResidualMm,
+            HashSet<int> consumed,
+            List<RawRun> runs,
+            List<Edge> residuals)
+        {
+            const double MaxBorderGapMm = 200.0;
+            Dictionary<int, List<int>> thinAdj = new Dictionary<int, List<int>>();
+            foreach (Candidate c in candidates)
+            {
+                if (c.DistanceMm <= MaxBorderGapMm && c.OverlapRatio >= 0.5)
+                {
+                    AddAdj(thinAdj, c.I, c.J);
+                    AddAdj(thinAdj, c.J, c.I);
+                }
+            }
+            if (thinAdj.Count < 4)
+            {
+                return 0;
+            }
+
+            int paired = 0;
+            foreach (Candidate c in candidates)
+            {
+                if (c.DistanceMm < Math.Max(tol.MinPairWidthMm, 150.0) || c.DistanceMm > tol.MaxPairWidthMm)
+                {
+                    continue;
+                }
+                if (consumed.Contains(c.I) || consumed.Contains(c.J))
+                {
+                    continue;
+                }
+                List<int> adjI;
+                List<int> adjJ;
+                if (!thinAdj.TryGetValue(c.I, out adjI) || !thinAdj.TryGetValue(c.J, out adjJ))
+                {
+                    continue;
+                }
+
+                Edge innerA = edges[c.I];
+                Edge innerB = edges[c.J];
+                TracePoint dir = innerA.Direction;
+                if (dir.X == 0 && dir.Y == 0)
+                {
+                    continue;
+                }
+                double signedB = (GeometryMath.SignedDistance(innerA.A, dir, innerB.A)
+                    + GeometryMath.SignedDistance(innerA.A, dir, innerB.B)) * 0.5;
+                if (Math.Abs(signedB) < GeometryMath.Epsilon)
+                {
+                    continue;
+                }
+                double signToB = signedB > 0 ? 1.0 : -1.0;
+
+                // Find outer edge just OUTSIDE innerA (opposite side from innerB).
+                int outerA = -1;
+                double gapAMm = 0;
+                foreach (int nb in adjI)
+                {
+                    if (nb == c.J || consumed.Contains(nb))
+                    {
+                        continue;
+                    }
+                    double s = (GeometryMath.SignedDistance(innerA.A, dir, edges[nb].A)
+                        + GeometryMath.SignedDistance(innerA.A, dir, edges[nb].B)) * 0.5;
+                    if (s * signToB < 0)
+                    {
+                        double dMm = Math.Abs(s) * TracePoint.MmPerFoot;
+                        if (dMm <= MaxBorderGapMm && (outerA < 0 || dMm < gapAMm))
+                        {
+                            outerA = nb;
+                            gapAMm = dMm;
+                        }
+                    }
+                }
+                if (outerA < 0)
+                {
+                    continue;
+                }
+
+                // Find matching outer edge just OUTSIDE innerB (same side as innerB, farther from innerA).
+                int outerB = -1;
+                double gapBMm = 0;
+                foreach (int nb in adjJ)
+                {
+                    if (nb == c.I || nb == outerA || consumed.Contains(nb))
+                    {
+                        continue;
+                    }
+                    double s = (GeometryMath.SignedDistance(innerA.A, dir, edges[nb].A)
+                        + GeometryMath.SignedDistance(innerA.A, dir, edges[nb].B)) * 0.5;
+                    if (s * signToB > Math.Abs(signedB))
+                    {
+                        double dMm = (Math.Abs(s) - Math.Abs(signedB)) * TracePoint.MmPerFoot;
+                        if (dMm <= MaxBorderGapMm && (outerB < 0 || dMm < gapBMm))
+                        {
+                            outerB = nb;
+                            gapBMm = dMm;
+                        }
+                    }
+                }
+                if (outerB < 0)
+                {
+                    continue;
+                }
+
+                double maxGap = Math.Max(gapAMm, gapBMm);
+                if (Math.Abs(gapAMm - gapBMm) > Math.Max(20.0, maxGap * 0.25))
+                {
+                    continue;
+                }
+                if (c.DistanceMm < maxGap * 1.8)
+                {
+                    continue;
+                }
+
+                RawRun coreRun = CreatePairedRun(innerA, innerB, config, false);
+                if (coreRun == null)
+                {
+                    continue;
+                }
+                TrimSourceEdges(coreRun, innerA, innerB);
+                runs.Add(coreRun);
+                consumed.Add(c.I);
+                consumed.Add(c.J);
+                consumed.Add(outerA);
+                consumed.Add(outerB);
+                paired += 2;
+                CollectResidualTails(innerA, innerB, minResidualMm, residuals);
+                CollectResidualTails(innerB, innerA, minResidualMm, residuals);
+            }
+            return paired;
+        }
+
+        private static void TrimSourceEdges(RawRun run, Edge a, Edge b)
+        {
+            TracePoint dir = a.Direction;
+            if (dir.X == 0 && dir.Y == 0)
+            {
+                return;
+            }
+            double lenA = a.LengthFeet;
+            double tB0 = GeometryMath.Projection(a.A, dir, b.A);
+            double tB1 = GeometryMath.Projection(a.A, dir, b.B);
+            double tMin = Math.Max(0, Math.Min(tB0, tB1));
+            double tMax = Math.Min(lenA, Math.Max(tB0, tB1));
+            TracePoint a0 = a.A + new TracePoint(dir.X * tMin, dir.Y * tMin, 0);
+            TracePoint a1 = a.A + new TracePoint(dir.X * tMax, dir.Y * tMax, 0);
+
+            TracePoint dirB = b.Direction;
+            double b0t = GeometryMath.Projection(b.A, dirB, a0);
+            double b1t = GeometryMath.Projection(b.A, dirB, a1);
+            double lenB = b.LengthFeet;
+            double bMin = Math.Max(0, Math.Min(b0t, b1t));
+            double bMax = Math.Min(lenB, Math.Max(b0t, b1t));
+            TracePoint b0 = b.A + new TracePoint(dirB.X * bMin, dirB.Y * bMin, 0);
+            TracePoint b1 = b.A + new TracePoint(dirB.X * bMax, dirB.Y * bMax, 0);
+
+            run.SourceEdges = new List<RawEdgePair>
+            {
+                new RawEdgePair
+                {
+                    A0 = a0,
+                    A1 = a1,
+                    LayerA = a.Layer,
+                    B0 = b0,
+                    B1 = b1,
+                    LayerB = b.Layer
+                }
+            };
+        }
+
+        private static void CollectResidualTails(Edge target, Edge partnerEdge, double minResidualMm, List<Edge> residuals)
+        {
+            TracePoint dir = target.Direction;
+            if (dir.X == 0 && dir.Y == 0)
+            {
+                return;
+            }
+            double lenFt = target.LengthFeet;
+            double t0 = GeometryMath.Projection(target.A, dir, partnerEdge.A);
+            double t1 = GeometryMath.Projection(target.A, dir, partnerEdge.B);
+            double ovMin = Math.Max(0, Math.Min(t0, t1));
+            double ovMax = Math.Min(lenFt, Math.Max(t0, t1));
+            if (ovMin * TracePoint.MmPerFoot >= minResidualMm)
+            {
+                residuals.Add(new Edge
+                {
+                    A = target.A,
+                    B = target.A + new TracePoint(dir.X * ovMin, dir.Y * ovMin, 0),
+                    Layer = target.Layer,
+                    System = target.System,
+                    CurveIndex = target.CurveIndex,
+                    ClosedLoop = false,
+                    FixedSize = target.FixedSize,
+                    Flags = target.Flags == null ? new List<string>() : new List<string>(target.Flags)
+                });
+            }
+            if ((lenFt - ovMax) * TracePoint.MmPerFoot >= minResidualMm)
+            {
+                residuals.Add(new Edge
+                {
+                    A = target.A + new TracePoint(dir.X * ovMax, dir.Y * ovMax, 0),
+                    B = target.B,
+                    Layer = target.Layer,
+                    System = target.System,
+                    CurveIndex = target.CurveIndex,
+                    ClosedLoop = false,
+                    FixedSize = target.FixedSize,
+                    Flags = target.Flags == null ? new List<string>() : new List<string>(target.Flags)
+                });
+            }
+        }
+
+        /// <summary>
+        /// Flags unpaired single lines sitting directly on a paired duct's +/-halfWidth border
+        /// (same layer, parallel within 5 deg, overlapping or continuing off the edge end) so they
+        /// cannot be mistakenly drawn as separate thin duct runs.
+        /// </summary>
+        private static void MarkOrphanDuctBorders(List<RawRun> pairedRuns, List<Edge> singles, ToleranceOptions tol)
+        {
+            if (pairedRuns.Count == 0 || singles.Count == 0)
+            {
+                return;
+            }
+            Dictionary<string, List<RawRun>> byLayer = new Dictionary<string, List<RawRun>>(StringComparer.OrdinalIgnoreCase);
+            foreach (RawRun run in pairedRuns)
+            {
+                if (run == null || !string.Equals(run.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase) || !run.WidthMm.HasValue)
+                {
+                    continue;
+                }
+                string key = run.Layer ?? "";
+                List<RawRun> list;
+                if (!byLayer.TryGetValue(key, out list))
+                {
+                    list = new List<RawRun>();
+                    byLayer[key] = list;
+                }
+                list.Add(run);
+            }
+            if (byLayer.Count == 0)
+            {
+                return;
+            }
+
+            foreach (Edge edge in singles)
+            {
+                if (edge == null || edge.ClosedLoop)
+                {
+                    continue;
+                }
+                List<RawRun> layerRuns;
+                if (!byLayer.TryGetValue(edge.Layer ?? "", out layerRuns))
+                {
+                    continue;
+                }
+                TracePoint eDir = edge.Direction;
+                if (eDir.X == 0 && eDir.Y == 0)
+                {
+                    continue;
+                }
+                TracePoint mid = GeometryMath.Midpoint(edge.A, edge.B);
+
+                foreach (RawRun run in layerRuns)
+                {
+                    TracePoint rDir = GeometryMath.Direction(run.A, run.B);
+                    if (GeometryMath.AngleBetweenLinesDeg(eDir, rDir) > Math.Max(5.0, tol.ParallelAngleDeg * 2.0))
+                    {
+                        continue;
+                    }
+                    double lenFt = GeometryMath.Length2D(run.A, run.B);
+                    double t = GeometryMath.Projection(run.A, rDir, mid);
+                    double endPadFt = TracePoint.MmToFeet(200.0);
+                    if (t < -endPadFt || t > lenFt + endPadFt)
+                    {
+                        continue;
+                    }
+                    double perpMm = Math.Abs(GeometryMath.SignedDistance(run.A, rDir, mid)) * TracePoint.MmPerFoot;
+                    double halfW = run.WidthMm.Value * 0.5;
+                    if (Math.Abs(perpMm - halfW) <= 45.0)
+                    {
+                        if (edge.Flags == null)
+                        {
+                            edge.Flags = new List<string>();
+                        }
+                        if (!edge.Flags.Contains(SegmentFlags.NoMatingEdge))
+                        {
+                            edge.Flags.Add(SegmentFlags.NoMatingEdge);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        private static void AddAdj(Dictionary<int, List<int>> map, int from, int to)
+        {
+            List<int> list;
+            if (!map.TryGetValue(from, out list))
+            {
+                list = new List<int>();
+                map[from] = list;
+            }
+            list.Add(to);
         }
 
         public static PairOutcome Pair(List<Edge> edges, FlowTraceConfig config)
@@ -680,13 +1183,34 @@ namespace FlowTrace.Core.Geometry
         /// </summary>
         private static int AssignPartners(List<Edge> edges, ToleranceOptions tol, List<int> partner)
         {
+            List<Candidate> candidates = CollectParallelCandidates(edges, tol);
+            HashSet<int> taken = new HashSet<int>();
+            int paired = 0;
+            foreach (Candidate candidate in candidates)
+            {
+                if (taken.Contains(candidate.I) || taken.Contains(candidate.J))
+                {
+                    continue;
+                }
+                taken.Add(candidate.I);
+                taken.Add(candidate.J);
+                partner[candidate.I] = candidate.J;
+                partner[candidate.J] = candidate.I;
+                paired += 2;
+            }
+            return paired;
+        }
+
+        private static List<Candidate> CollectParallelCandidates(List<Edge> edges, ToleranceOptions tol)
+        {
             const int MaxCandidates = 250000;
             const double MinEdgeToPairMm = 50.0;
 
+            List<Candidate> candidates = new List<Candidate>();
             int n = edges.Count;
             if (n < 2)
             {
-                return 0;
+                return candidates;
             }
 
             double maxPairWidthFeet = TracePoint.MmToFeet(tol.MaxPairWidthMm);
@@ -744,7 +1268,6 @@ namespace FlowTrace.Core.Geometry
                 }
             }
 
-            List<Candidate> candidates = new List<Candidate>();
             HashSet<long> seenPairs = new HashSet<long>();
             bool hitCap = false;
 
@@ -854,21 +1377,7 @@ namespace FlowTrace.Core.Geometry
                 return y.OverlapRatio.CompareTo(x.OverlapRatio);
             });
 
-            HashSet<int> taken = new HashSet<int>();
-            int paired = 0;
-            foreach (Candidate candidate in candidates)
-            {
-                if (taken.Contains(candidate.I) || taken.Contains(candidate.J))
-                {
-                    continue;
-                }
-                taken.Add(candidate.I);
-                taken.Add(candidate.J);
-                partner[candidate.I] = candidate.J;
-                partner[candidate.J] = candidate.I;
-                paired += 2;
-            }
-            return paired;
+            return candidates;
         }
 
         private static void AddToBucket(List<BucketEntry> bucket, int index, Edge edge, double cos, double sin)

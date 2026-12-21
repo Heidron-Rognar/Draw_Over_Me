@@ -860,6 +860,32 @@ namespace FlowTrace.Core.Cad
             int droppedLines = 0;
             int resolvedByRule = 0;
             int resolvedByGuess = 0;
+
+            // Detect layers that clearly use double-line paired ducts so untagged leftover edge
+            // lines ("borders") on those layers are never promoted into thin duct runs by layer fallback.
+            Dictionary<string, int> layerPaired = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, int> layerSingle = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (CadSegment seg in outcome.Segments)
+            {
+                if (seg == null)
+                {
+                    continue;
+                }
+                string lKey = seg.Layer ?? "";
+                if (string.Equals(seg.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase))
+                {
+                    int c;
+                    layerPaired.TryGetValue(lKey, out c);
+                    layerPaired[lKey] = c + 1;
+                }
+                else
+                {
+                    int c;
+                    layerSingle.TryGetValue(lKey, out c);
+                    layerSingle[lKey] = c + 1;
+                }
+            }
+
             List<CadSegment> kept = new List<CadSegment>(outcome.Segments.Count);
 
             foreach (CadSegment segment in outcome.Segments)
@@ -871,9 +897,11 @@ namespace FlowTrace.Core.Cad
 
                 if (!TraceSystems.IsTraceable(segment.System))
                 {
-                    // Skip hatched walls/columns and gray-halftone architectural background unless an
-                    // explicit drawing tag or leader arrow confirmed it.
-                    if (segment.IsArchBackground)
+                    // Skip hatched walls/columns, gray-halftone architectural background, and orphan
+                    // duct border edges unless an explicit drawing tag or leader arrow confirmed them.
+                    if (segment.IsArchBackground
+                        || (!string.Equals(segment.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase)
+                            && segment.HasFlag(SegmentFlags.NoMatingEdge)))
                     {
                         if (string.Equals(segment.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase))
                         {
@@ -885,21 +913,32 @@ namespace FlowTrace.Core.Cad
                         }
                         continue;
                     }
+                    int pCount = 0;
+                    int sCount = 0;
+                    layerPaired.TryGetValue(segment.Layer ?? "", out pCount);
+                    layerSingle.TryGetValue(segment.Layer ?? "", out sCount);
+                    bool isPairedDuctLayer = pCount > 0 && pCount >= sCount * 0.5;
+                    bool isSingleLine = !string.Equals(segment.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase);
+
                     LayerMatch match = matcher.Match(segment.Layer);
                     if (!match.Ignored && TraceSystems.IsTraceable(match.System))
                     {
-                        segment.System = match.System;
-                        segment.Confidence = Math.Max(segment.Confidence, match.Confidence > 0 ? match.Confidence : 0.85);
-                        if (!segment.HasSize)
+                        if (!(isPairedDuctLayer && isSingleLine && match.System.IsDuct()))
                         {
-                            ApplySecondaryLayerSize(segment, match.FixedSize);
+                            segment.System = match.System;
+                            segment.Confidence = Math.Max(segment.Confidence, match.Confidence > 0 ? match.Confidence : 0.85);
+                            if (!segment.HasSize)
+                            {
+                                ApplySecondaryLayerSize(segment, match.FixedSize);
+                            }
+                            resolvedByRule++;
                         }
-                        resolvedByRule++;
                     }
                     else if (guessNames && !match.Ignored)
                     {
                         TraceSystem guess;
-                        if (TryFromLayerName(segment.Layer, out guess) && TraceSystems.IsTraceable(guess))
+                        if (TryFromLayerName(segment.Layer, out guess) && TraceSystems.IsTraceable(guess)
+                            && !(isPairedDuctLayer && isSingleLine && guess.IsDuct()))
                         {
                             segment.System = guess;
                             segment.Confidence = Math.Min(segment.Confidence > 0 ? segment.Confidence : 0.65, 0.65);

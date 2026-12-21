@@ -1077,15 +1077,20 @@ namespace FlowTrace.Core.Tags
 
             List<TracePoint> pipePoints = new List<TracePoint>();
             List<TraceSystem> pipeSystems = new List<TraceSystem>();
+            List<TracePoint> rectDuctPoints = new List<TracePoint>();
             foreach (Candidate candidate in candidates)
             {
+                TracePoint pt = candidate.AnchorPoint != null
+                    ? pointMapper(candidate.AnchorPoint.XMm, candidate.AnchorPoint.YMm)
+                    : pointMapper(candidate.Label.XMm, candidate.Label.YMm);
                 if (candidate.TagSystem.IsPipe() || (candidate.Size.DiameterHint && !candidate.TagSystem.IsDuct()))
                 {
-                    TracePoint pt = candidate.AnchorPoint != null
-                        ? pointMapper(candidate.AnchorPoint.XMm, candidate.AnchorPoint.YMm)
-                        : pointMapper(candidate.Label.XMm, candidate.Label.YMm);
                     pipePoints.Add(pt);
                     pipeSystems.Add(candidate.TagSystem);
+                }
+                else if (candidate.TagSystem.IsDuct() && candidate.Size.RectHint)
+                {
+                    rectDuctPoints.Add(pt);
                 }
             }
             if (pipePoints.Count < 2)
@@ -1101,6 +1106,23 @@ namespace FlowTrace.Core.Tags
                 CadSegment seg = segments[s];
                 if (seg == null || !string.Equals(seg.Origin, "paired-edges", StringComparison.OrdinalIgnoreCase)
                     || seg.SourceEdges == null || seg.SourceEdges.Count == 0)
+                {
+                    continue;
+                }
+
+                // Never shatter a real rectangular duct centerline back into border lines when a
+                // rectangular duct tag ("SAD 450 x 200") sits on the same run.
+                bool hasRectDuctTag = false;
+                foreach (TracePoint ductPt in rectDuctPoints)
+                {
+                    double rawDuctMm;
+                    if (EffectiveDistanceMm(ductPt, seg, true, out rawDuctMm) <= maxDistanceMm)
+                    {
+                        hasRectDuctTag = true;
+                        break;
+                    }
+                }
+                if (hasRectDuctTag)
                 {
                     continue;
                 }
