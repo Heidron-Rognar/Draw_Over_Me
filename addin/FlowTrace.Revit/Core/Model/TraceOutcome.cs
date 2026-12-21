@@ -13,6 +13,9 @@ namespace FlowTrace.Core
         public List<string> Notes { get; set; } = new List<string>();
         public List<LayerStat> Layers { get; set; } = new List<LayerStat>();
         public PairOutcome Pairing { get; set; } = new PairOutcome();
+
+        /// <summary>Raw CAD edges before pairing (geometry-first family). Tag-anchored tracing re-pairs these at tagged widths.</summary>
+        public List<Edge> RawEdges { get; set; } = new List<Edge>();
         public string LevelName { get; set; }
 
         /// <summary>Result of the size-tag pass, when tags are enabled.</summary>

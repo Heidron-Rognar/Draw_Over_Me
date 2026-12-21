@@ -16,6 +16,9 @@ using FlowTrace.Core.Tags;
 ///   - wall double-lines on layer 0, grid singles on layer 0 (must never be drawn)
 ///   - decoy labels "DOOR 900 x 2100" (on the wall) and "ROOM 101" (must be ignored)
 /// Expected: only the tagged duct legs and the two CHW pipes are kept.
+/// Case 2 (below): a duct drawn as a double rectangle (outer + inner wall lines), tagged
+/// "RAD.600x400" - must draw as ONE 600-wide centreline rebuilt from the outer edges at the
+/// tagged width, never as the two thin wall traces geometry-first pairing produces.
 /// </summary>
 internal static class Program
 {
@@ -65,7 +68,7 @@ internal static class Program
         Check("mitred duct elbow centrelines joined", elbows >= 1);
 
         CadImportInfo import = new CadImportInfo { Transform = CadTransform.Identity(), SourcePath = "synthetic.dwg" };
-        TagAnchoredResult result = TagAnchoredTracer.Apply(segments, labels, import, config);
+        TagAnchoredResult result = TagAnchoredTracer.Apply(segments, edges, labels, import, config);
         TagMatchSummary summary = result.Summary;
         Console.WriteLine("Tags: " + summary.Describe());
         foreach (string note in summary.Notes)
@@ -155,6 +158,74 @@ internal static class Program
 
         // 10. Most candidates were left alone.
         Check("most candidates left undrawn", kept.Count > 0 && kept.Count < segments.Count);
+
+        // --- Case 2: duct drawn as a double rectangle (outer + inner wall lines) --------------
+        // Geometry-first pairing glues outer-bottom to inner-bottom and outer-top to inner-top,
+        // yielding two thin wall traces. With the RAD.600x400 tag present, the tracer must instead
+        // rebuild the one 600-wide centreline from the outer rectangle and draw that.
+        {
+            List<CadCurve> curves2 = new List<CadCurve>
+            {
+                // outer rectangle 6000 long x 600 across
+                Curve("M-HVAC-DUCT", 0, 0, 6000, 0),
+                Curve("M-HVAC-DUCT", 6000, 0, 6000, 600),
+                Curve("M-HVAC-DUCT", 6000, 600, 0, 600),
+                Curve("M-HVAC-DUCT", 0, 600, 0, 0),
+                // inner rectangle offset 40 mm (5920 x 520)
+                Curve("M-HVAC-DUCT", 40, 40, 5960, 40),
+                Curve("M-HVAC-DUCT", 5960, 40, 5960, 560),
+                Curve("M-HVAC-DUCT", 5960, 560, 40, 560),
+                Curve("M-HVAC-DUCT", 40, 560, 40, 40),
+                // tail run continuing east, honestly paired at 400 wide
+                Curve("M-HVAC-DUCT", 6000, 100, 9000, 100),
+                Curve("M-HVAC-DUCT", 6000, 500, 9000, 500)
+            };
+            LabelSet labels2 = new LabelSet { SourceFile = "synthetic2.dwg", Kind = "dwg", Units = "mm" };
+            labels2.Items.Add(new LabelItem { Text = "RAD.600x400", XMm = 3000, YMm = 300, HeightMm = 150, RotationDeg = 0 });
+
+            List<Edge> edges2 = CenterlineBuilder.BuildAllEdges(curves2, matcher, config);
+            PairOutcome pairing2 = CenterlineBuilder.PairGeometryFirst(edges2, config);
+            CleanOutcome cleaned2 = RunCleaner.Clean(pairing2.Runs, config, true);
+            List<CadSegment> segments2 = cleaned2.Segments;
+            foreach (CadSegment seg in segments2)
+            {
+                seg.LevelName = "Test Level";
+                seg.ZMm = 3000;
+            }
+            CenterlineBuilder.JoinPairedElbows(segments2, config);
+            Check("case2 setup: tail run paired at 400 wide",
+                Exists(segments2, s => s.WidthMm.HasValue && Math.Abs(s.WidthMm.Value - 400) < 1));
+            Console.WriteLine("Case2 candidates: {0}", segments2.Count);
+            foreach (CadSegment seg in segments2)
+            {
+                Console.WriteLine("  cand {0} ({1:0}..{2:0}, {3:0}..{4:0}) w={5} src={6}",
+                    seg.Origin, seg.Start.XMm, seg.End.XMm, seg.Start.YMm, seg.End.YMm,
+                    seg.WidthMm.HasValue ? seg.WidthMm.Value.ToString("0") : "-", seg.SizeSource);
+            }
+
+            TagAnchoredResult result2 = TagAnchoredTracer.Apply(segments2, edges2, labels2, import, config);
+            Check("case2: RAD.600x400 tag recognised as usable", result2.HasUsableTags);
+
+            List<CadSegment> seeded2 = new List<CadSegment>();
+            foreach (CadSegment seg in segments2)
+            {
+                if (seg != null && seg.HasFlag(SegmentFlags.TagAnchored))
+                {
+                    seeded2.Add(seg);
+                    Console.WriteLine("  seeded {0} ({1:0}..{2:0}, {3:0}..{4:0}) w={5} h={6} src={7}",
+                        seg.Origin, seg.Start.XMm, seg.End.XMm, seg.Start.YMm, seg.End.YMm,
+                        seg.WidthMm.HasValue ? seg.WidthMm.Value.ToString("0") : "-",
+                        seg.HeightMm.HasValue ? seg.HeightMm.Value.ToString("0") : "-", seg.SizeSource);
+                }
+            }
+            Check("case2: expected a rebuilt 600-wide centreline seeded by the tag",
+                Exists(seeded2, s => s.WidthMm.HasValue && Math.Abs(s.WidthMm.Value - 600) < 1));
+            Check("case2: centreline runs mid-duct (y ~ 300), not along a wall trace",
+                Exists(seeded2, s => IsHorizontal(s) && Math.Abs(MidY(s) - 300) < 5
+                    && s.WidthMm.HasValue && Math.Abs(s.WidthMm.Value - 600) < 1));
+            Check("case2: thin wall traces near the tag were NOT seeded as ducts",
+                !Exists(seeded2, s => s.WidthMm.HasValue && s.WidthMm.Value < 100));
+        }
 
         Console.WriteLine(_failures == 0 ? "ALL CHECKS PASSED" : _failures + " CHECK(S) FAILED");
         return _failures == 0 ? 0 : 1;

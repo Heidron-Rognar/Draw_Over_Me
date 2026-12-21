@@ -62,6 +62,7 @@ namespace FlowTrace.Core
 
             List<Edge> edges = CenterlineBuilder.BuildAllEdges(scan.Curves, matcher, config);
             outcome.EdgeCount = edges.Count;
+            outcome.RawEdges = edges;
 
             if (edges.Count == 0)
             {
@@ -183,7 +184,7 @@ namespace FlowTrace.Core
                     }
 
                     FlowTrace.Core.Tags.TagAnchoredResult result = FlowTrace.Core.Tags.TagAnchoredTracer.Apply(
-                        outcome.Segments, labels, import, config);
+                        outcome.Segments, outcome.RawEdges, labels, import, config);
                     summary = result.Summary;
                     summary.TagAnchored = true;
                     summary.SourceFile = source.Path;
