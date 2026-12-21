@@ -90,6 +90,7 @@ namespace FlowTrace.Core.Tags
             public double GapMm;
             public double NormDiff;
             public double OverlapRatio;
+            public bool SameLayer;
             public TracePoint A;
             public TracePoint B;
         }
@@ -149,7 +150,19 @@ namespace FlowTrace.Core.Tags
             // draw as ONE duct sized from its tag instead of two thin ducts tracing its walls:
             // nearest-first pairing glues outer-top to inner-top, but the tag says 600, so the
             // 600-wide edge pair is built here and seeded like any other paired run.
-            List<CadSegment> rebuilt = BuildTagWidthPairs(rawEdges, tags, candidates, config, summary);
+            // Tagged widths are in drawing millimetres; if the CAD link itself is scaled in the
+            // project, the matching edge gap in project millimetres scales by the same factor.
+            double widthScale = 1.0;
+            if (import != null && import.Transform != null && !import.Transform.IsIdentity)
+            {
+                double linkScale = import.Transform.Scale;
+                if (linkScale > 0.01 && linkScale < 100.0)
+                {
+                    widthScale = linkScale;
+                }
+            }
+
+            List<CadSegment> rebuilt = BuildTagWidthPairs(rawEdges, tags, candidates, config, summary, widthScale);
             if (rebuilt.Count > 0)
             {
                 candidates.AddRange(rebuilt);
@@ -1017,14 +1030,18 @@ namespace FlowTrace.Core.Tags
         /// width/height/diameter enters a pool, then pairs are accepted best-match first,
         /// suppressing concentric duplicates (outer vs inner rectangle, cross pairs) so a
         /// 600x400 tag yields the one 600-wide centreline, not its wall traces. Pairs duplicating
-        /// an existing paired candidate are skipped.
+        /// an existing paired candidate are skipped and their edges consumed, so a rebuilt pair can
+        /// never glue one wall of an already-drawn run to an unrelated line. Same-layer pairs are
+        /// preferred during acceptance, but cross-layer pairs (inner wall drawn on a background
+        /// layer) are still allowed when they are the best width match.
         /// </summary>
         private static List<CadSegment> BuildTagWidthPairs(
             IList<Edge> rawEdges,
             List<TagCandidate> tags,
             IList<CadSegment> existing,
             FlowTraceConfig config,
-            TagMatchSummary summary)
+            TagMatchSummary summary,
+            double widthScale)
         {
             List<CadSegment> rebuilt = new List<CadSegment>();
             if (rawEdges == null || rawEdges.Count < 2 || tags == null || tags.Count == 0)
@@ -1041,14 +1058,14 @@ namespace FlowTrace.Core.Tags
                 }
                 if (tag.Size.RectHint)
                 {
-                    if (tag.Size.WidthMm.HasValue) widthSet.Add(Math.Round(tag.Size.WidthMm.Value, 0));
-                    if (tag.Size.HeightMm.HasValue) widthSet.Add(Math.Round(tag.Size.HeightMm.Value, 0));
+                    if (tag.Size.WidthMm.HasValue) widthSet.Add(Math.Round(tag.Size.WidthMm.Value * widthScale, 0));
+                    if (tag.Size.HeightMm.HasValue) widthSet.Add(Math.Round(tag.Size.HeightMm.Value * widthScale, 0));
                 }
                 else if (tag.Size.DiameterMm.HasValue && (!tag.HasSystem || tag.TagSystem.IsDuct()))
                 {
                     // Round-duct diameters only: a CHW pipe diameter must never build a centreline
                     // between the supply and return lines.
-                    widthSet.Add(Math.Round(tag.Size.DiameterMm.Value, 0));
+                    widthSet.Add(Math.Round(tag.Size.DiameterMm.Value * widthScale, 0));
                 }
             }
             if (widthSet.Count == 0)
@@ -1165,13 +1182,22 @@ namespace FlowTrace.Core.Tags
             }
             if (pool.Count == 0)
             {
+                AddTagWidthPairingNote(summary, widths, 0);
                 return rebuilt;
             }
 
             pool.Sort(delegate(PairCandidate x, PairCandidate y)
             {
                 int byDiff = x.NormDiff.CompareTo(y.NormDiff);
-                return byDiff != 0 ? byDiff : y.OverlapRatio.CompareTo(x.OverlapRatio);
+                if (byDiff != 0)
+                {
+                    return byDiff;
+                }
+                if (x.SameLayer != y.SameLayer)
+                {
+                    return x.SameLayer ? -1 : 1;
+                }
+                return y.OverlapRatio.CompareTo(x.OverlapRatio);
             });
 
             HashSet<int> usedEdges = new HashSet<int>();
@@ -1184,6 +1210,11 @@ namespace FlowTrace.Core.Tags
                 }
                 if (DuplicatesExisting(candidate, existing))
                 {
+                    // Its edges already belong to a drawn run; consume them so a rebuilt pair
+                    // cannot reuse one wall of that run glued to some other line that happens to
+                    // sit a tagged width away (a fake centreline between two structures).
+                    usedEdges.Add(candidate.I);
+                    usedEdges.Add(candidate.J);
                     continue;
                 }
                 if (IsConcentricWithAccepted(candidate, accepted))
@@ -1229,7 +1260,31 @@ namespace FlowTrace.Core.Tags
                 };
                 rebuilt.Add(segment);
             }
+            AddTagWidthPairingNote(summary, widths, rebuilt.Count);
             return rebuilt;
+        }
+
+        private static void AddTagWidthPairingNote(TagMatchSummary summary, List<double> widths, int rebuiltCount)
+        {
+            if (summary == null || summary.Notes == null || widths == null)
+            {
+                return;
+            }
+            System.Text.StringBuilder widthText = new System.Text.StringBuilder();
+            for (int i = 0; i < widths.Count; i++)
+            {
+                if (i > 0) widthText.Append(", ");
+                widthText.Append(widths[i].ToString("0", CultureInfo.InvariantCulture));
+            }
+            string note = string.Format(CultureInfo.InvariantCulture,
+                "Tag-width pairing: looked for parallel traced edges at {0} mm (the tagged sizes) and rebuilt {1} centreline(s).",
+                widthText.ToString(), rebuiltCount);
+            if (rebuiltCount == 0)
+            {
+                note += " No pair of traced edges sits at a tagged width - a double-line duct needs both"
+                    + " walls among the traced edges, at the tagged separation (check the duct's layers are traced).";
+            }
+            summary.Notes.Add(note);
         }
 
         private static bool TryBuildTagPair(Edge e1, Edge e2, double targetWidthMm, double tolMm, ToleranceOptions tol, out PairCandidate candidate)
@@ -1246,16 +1301,14 @@ namespace FlowTrace.Core.Tags
                 return false;
             }
 
-            // Both walls of one drawn duct live on one layer. A cross-layer "pair" glues
-            // unrelated geometry together (a duct edge to a nearby wall line that happens to sit
-            // a tagged width away) and builds a fake centreline between two different structures.
+            // Both walls of one drawn duct usually share a layer, but not always (inner wall on a
+            // background layer): record it as an acceptance preference, never a hard reject.
+            // Cross-structure pairs are kept out by best-match-first acceptance plus consuming the
+            // edges of pairs that duplicate already-drawn runs.
             string layerA = (e1.Layer ?? "").Trim();
             string layerB = (e2.Layer ?? "").Trim();
-            if (layerA.Length > 0 && layerB.Length > 0
-                && !string.Equals(layerA, layerB, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+            bool sameLayer = layerA.Length == 0 || layerB.Length == 0
+                || string.Equals(layerA, layerB, StringComparison.OrdinalIgnoreCase);
 
             double dA = GeometryMath.SignedDistance(e1.A, dirA, e2.A);
             double dB = GeometryMath.SignedDistance(e1.A, dirA, e2.B);
@@ -1304,6 +1357,7 @@ namespace FlowTrace.Core.Tags
                 E2 = e2,
                 GapMm = gapMm,
                 OverlapRatio = overlapRatio,
+                SameLayer = sameLayer,
                 A = centreA,
                 B = centreB
             };

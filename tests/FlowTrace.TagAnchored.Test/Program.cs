@@ -19,6 +19,8 @@ using FlowTrace.Core.Tags;
 /// Case 2 (below): a duct drawn as a double rectangle (outer + inner wall lines), tagged
 /// "RAD.600x400" - must draw as ONE 600-wide centreline rebuilt from the outer edges at the
 /// tagged width, never as the two thin wall traces geometry-first pairing produces.
+/// Case 3: same double rectangle, but the inner rectangle sits on a different layer
+/// (background layer "0") - the rebuild must still happen.
 /// </summary>
 internal static class Program
 {
@@ -225,6 +227,71 @@ internal static class Program
                     && s.WidthMm.HasValue && Math.Abs(s.WidthMm.Value - 600) < 1));
             Check("case2: thin wall traces near the tag were NOT seeded as ducts",
                 !Exists(seeded2, s => s.WidthMm.HasValue && s.WidthMm.Value < 100));
+        }
+
+        // --- Case 3: double rectangle with the inner wall on a background layer ---------------
+        // Same duct as Case 2, but the inner rectangle is drawn on layer "0" instead of the duct
+        // layer. The tag-width rebuild must not care: the outer pair is still built at 600 and
+        // seeded, and no thin wall trace is drawn.
+        {
+            List<CadCurve> curves3 = new List<CadCurve>
+            {
+                // outer rectangle 6000 long x 600 across, on the duct layer
+                Curve("M-HVAC-DUCT", 0, 0, 6000, 0),
+                Curve("M-HVAC-DUCT", 6000, 0, 6000, 600),
+                Curve("M-HVAC-DUCT", 6000, 600, 0, 600),
+                Curve("M-HVAC-DUCT", 0, 600, 0, 0),
+                // inner rectangle offset 40 mm (5920 x 520), on the background layer
+                Curve("0", 40, 40, 5960, 40),
+                Curve("0", 5960, 40, 5960, 560),
+                Curve("0", 5960, 560, 40, 560),
+                Curve("0", 40, 560, 40, 40),
+                // tail run continuing east, honestly paired at 400 wide
+                Curve("M-HVAC-DUCT", 6000, 100, 9000, 100),
+                Curve("M-HVAC-DUCT", 6000, 500, 9000, 500)
+            };
+            LabelSet labels3 = new LabelSet { SourceFile = "synthetic3.dwg", Kind = "dwg", Units = "mm" };
+            labels3.Items.Add(new LabelItem { Text = "RAD.600x400", XMm = 3000, YMm = 300, HeightMm = 150, RotationDeg = 0 });
+
+            List<Edge> edges3 = CenterlineBuilder.BuildAllEdges(curves3, matcher, config);
+            PairOutcome pairing3 = CenterlineBuilder.PairGeometryFirst(edges3, config);
+            CleanOutcome cleaned3 = RunCleaner.Clean(pairing3.Runs, config, true);
+            List<CadSegment> segments3 = cleaned3.Segments;
+            foreach (CadSegment seg in segments3)
+            {
+                seg.LevelName = "Test Level";
+                seg.ZMm = 3000;
+            }
+            CenterlineBuilder.JoinPairedElbows(segments3, config);
+            Check("case3 setup: tail run paired at 400 wide",
+                Exists(segments3, s => s.WidthMm.HasValue && Math.Abs(s.WidthMm.Value - 400) < 1));
+
+            TagAnchoredResult result3 = TagAnchoredTracer.Apply(segments3, edges3, labels3, import, config);
+            Check("case3: RAD.600x400 tag recognised as usable", result3.HasUsableTags);
+            foreach (string note in result3.Summary.Notes)
+            {
+                Console.WriteLine("  case3 note: " + note);
+            }
+
+            List<CadSegment> seeded3 = new List<CadSegment>();
+            foreach (CadSegment seg in segments3)
+            {
+                if (seg != null && result3.Seeded.Contains(seg))
+                {
+                    seeded3.Add(seg);
+                    Console.WriteLine("  case3 seeded {0} ({1:0}..{2:0}, {3:0}..{4:0}) w={5} h={6} src={7}",
+                        seg.Origin, seg.Start.XMm, seg.End.XMm, seg.Start.YMm, seg.End.YMm,
+                        seg.WidthMm.HasValue ? seg.WidthMm.Value.ToString("0") : "-",
+                        seg.HeightMm.HasValue ? seg.HeightMm.Value.ToString("0") : "-", seg.SizeSource);
+                }
+            }
+            Check("case3: expected the rebuilt 600-wide centreline seeded by the tag (cross-layer inner wall)",
+                Exists(seeded3, s => s.WidthMm.HasValue && Math.Abs(s.WidthMm.Value - 600) < 1));
+            Check("case3: centreline runs mid-duct (y ~ 300), not along a wall trace",
+                Exists(seeded3, s => IsHorizontal(s) && Math.Abs(MidY(s) - 300) < 5
+                    && s.WidthMm.HasValue && Math.Abs(s.WidthMm.Value - 600) < 1));
+            Check("case3: thin wall traces near the tag were NOT seeded as ducts",
+                !Exists(seeded3, s => s.WidthMm.HasValue && s.WidthMm.Value < 100));
         }
 
         Console.WriteLine(_failures == 0 ? "ALL CHECKS PASSED" : _failures + " CHECK(S) FAILED");
