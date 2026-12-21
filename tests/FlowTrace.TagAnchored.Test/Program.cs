@@ -23,6 +23,23 @@ internal static class Program
 
     private static int Main()
     {
+        try
+        {
+            return Run();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("FAIL  unhandled exception: " + ex);
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            {
+                Console.WriteLine("::error title=TagAnchoredTest-exception::" + ex.Message.Replace("\n", " ").Replace("\r", ""));
+            }
+            return 1;
+        }
+    }
+
+    private static int Run()
+    {
         List<CadCurve> curves = BuildDrawing();
         LabelSet labels = BuildLabels();
         FlowTraceConfig config = new FlowTraceConfig();
@@ -161,6 +178,10 @@ internal static class Program
         if (!condition)
         {
             _failures++;
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            {
+                Console.WriteLine("::error title=TagAnchoredTest::" + name);
+            }
         }
     }
 
