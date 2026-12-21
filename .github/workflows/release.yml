@@ -121,7 +121,18 @@ jobs:
             8.0.x
 
       - name: Run synthetic-drawing tag-anchored test
-        run: dotnet run --project tests/FlowTrace.TagAnchored.Test -c Release
+        shell: pwsh
+        run: |
+          $output = dotnet run --project tests/FlowTrace.TagAnchored.Test -c Release 2>&1
+          $code = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host $_ }
+          if ($code -ne 0) {
+            $output | Select-Object -Last 40 | ForEach-Object {
+              $safe = (($_ -replace '%', '%25') -replace '::', ': :').Trim()
+              if ($safe) { Write-Host "::error title=TagAnchoredTest::$safe" }
+            }
+            exit $code
+          }
 
   release:
     name: publish release
