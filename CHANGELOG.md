@@ -4,6 +4,17 @@ All notable changes to FlowTrace. Version numbers match `VERSION` and the git ta
 
 ## Unreleased
 
+## 0.6.1 — double-line ducts rebuilt at tagged widths
+
+### Fixed
+- **A double-line duct whose inner wall sits on a different layer than the outer wall now draws as
+  one duct at its tagged size.** The 0.6.0 tag-width rebuild rejected cross-layer edge pairs
+  outright, so on drawings where the inner rectangle is on a background layer nothing was rebuilt
+  and the traced walls were drawn instead of the duct. Cross-layer pairs are now allowed
+  (same-layer pairs still win ties), the edges of already-drawn runs are consumed so a rebuilt pair
+  can never glue unrelated structures together, tagged widths follow the CAD link's scale, and the
+  preview notes report how many tag-width centrelines were rebuilt.
+
 ## 0.6.0 — tags first: draw over tagged runs only
 
 ### Added
